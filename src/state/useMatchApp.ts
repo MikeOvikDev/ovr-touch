@@ -52,7 +52,7 @@ import {
 } from "../matchLogic";
 import { matchReducer, type MatchAction } from "../reducer";
 import { syncStateRef } from "./syncStateRef";
-import { loadMatch, newEventId, nowHHMM, saveState, shuffledList, tabForRole } from "../storage";
+import { loadMatch, newEventId, nowHHMM, resetPersistedMatch, saveState, shuffledList, tabForRole } from "../storage";
 import type { CueKey, DemoState, MusicState, PauseState, TabKey } from "../types";
 
 function actionWritesMatchEvent(action: MatchAction): boolean {
@@ -984,6 +984,7 @@ export function useMatchApp(recordedAtNow: () => string = () => new Date().toISO
     setDisplayClockSec(fresh.clockSec);
     simulatedClockRef.current = new SimulatedClockAdapter(fresh.clockSec);
     manualClockRef.current = new ManualClockAdapter(fresh.clockSec);
+    void resetPersistedMatch();
     setTab("intro");
   }
 
