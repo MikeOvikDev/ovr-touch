@@ -1,0 +1,33 @@
+{
+  "name": "OVR Touch (demo)",
+  "short_name": "OVR Touch",
+  "description": "Klickbar mobilprototyp för att registrera ishockeyhändelser i lagbåset. Endast fiktiva demodata.",
+  "lang": "sv",
+  "id": "/ovr-touch/",
+  "start_url": "/ovr-touch/",
+  "scope": "/ovr-touch/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#fcfcfc",
+  "theme_color": "#070707",
+  "icons": [
+    {
+      "src": "/ovr-touch/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/ovr-touch/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/ovr-touch/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}
