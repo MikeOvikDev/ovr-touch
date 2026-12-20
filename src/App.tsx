@@ -8,21 +8,43 @@ import {
 } from "react";
 import { useGrokTheme } from "./theme";
 import {
+  PENALTY_MINUTES,
   ROLES,
   SIDE_LABELS,
   TEAM_NAMES,
+  adjustPenaltiesForClockDelta,
   attackingTeam,
+  clockAfterOtLenChange,
+  clockAfterPeriodChange,
+  clockAfterPeriodLenChange,
+  computeGameSituation,
+  computeMatchStats,
   defendingTeam,
+  displayedClockSec,
+  elapsedTimeStr as elapsedTimeStrWithLengths,
+  formatClock,
+  formatSpeakerText as formatSpeakerTextWithLengths,
+  goalAttackedSide,
   homeDefendsSide,
   oppositeSide,
+  parseMmSs,
+  periodLengthSec as periodLengthSecWithLengths,
+  periodLengthsFromState,
+  remainingFromDisplayed,
+  resolvedShotTeam as resolvedShotTeamWithSides,
+  shotsAgainstSide as shotsAgainstSideWithSides,
   sideForRole,
+  tickMatchClock,
+  type ActivePenalty,
+  type MatchEvent,
+  type PeriodKey,
+  type PeriodLengths,
   type RoleKey,
   type SideKey,
+  type TeamKey,
 } from "./matchLogic";
 
-type TeamKey = "home" | "away";
 type TabKey = "intro" | "match" | "lineup" | "log" | "speaker" | "music" | "box";
-type PeriodKey = "P1" | "P2" | "P3" | "OT";
 type Position = "MV" | "VB" | "HB" | "C" | "VF" | "HF";
 
 interface Player {
@@ -33,41 +55,6 @@ interface Player {
 interface LineupSlots {
   goalie: number | null;
   lines: (number | null)[][];
-}
-
-interface ActivePenalty {
-  id: string;
-  eventId: string;
-  team: TeamKey;
-  playerNo: number;
-  minutes: number;
-  offence: string;
-  remainingSec: number;
-  countsShorthanded: boolean;
-}
-
-interface MatchEvent {
-  id: string;
-  type: "goal" | "penalty" | "shot" | "timeout" | "goalie" | "clock" | "pause";
-  team: TeamKey;
-  period: PeriodKey;
-  timeStr: string;
-  playerNo?: number;
-  assist1?: number | null;
-  assist2?: number | null;
-  gs?: string;
-  eng?: boolean;
-  plusLine?: number;
-  minusLine?: number;
-  minutes?: number;
-  offence?: string;
-  fromSec?: number;
-  prevGoalie?: number;
-  note?: string;
-  toSec?: number;
-  penSnapshot?: ActivePenalty[];
-  side?: SideKey;
-  synced: boolean;
 }
 
 interface DemoState {
@@ -163,12 +150,6 @@ function shuffledList(a: number[]): number[] {
   return b;
 }
 
-function parseMmSs(v: string): number | null {
-  const m = /^(\d{1,2}):([0-5]\d)$/.exec(v.trim());
-  if (!m) return null;
-  return Number(m[1]) * 60 + Number(m[2]);
-}
-
 const STORAGE_KEY = "ovr_touch_demo_v1";
 
 const HOME_ROSTER: Player[] = [
@@ -233,32 +214,6 @@ const OFFENCES = [
   "Boarding",
   "High sticking",
 ];
-
-const PENALTY_MINUTES = [
-  { min: 2, label: "2 min", sh: true },
-  { min: 5, label: "5 min", sh: true },
-  { min: 10, label: "10 min", sh: false },
-  { min: 20, label: "20 min GM", sh: false },
-];
-
-let PERIOD_LEN = 20 * 60;
-let OT_LEN = 5 * 60;
-function periodLengthSec(p: PeriodKey): number {
-  return p === "OT" ? OT_LEN : PERIOD_LEN;
-}
-
-function formatClock(sec: number): string {
-  const clamped = Math.max(0, Math.floor(sec));
-  const m = Math.floor(clamped / 60);
-  const s = clamped % 60;
-  return String(m).padStart(2, "0") + ":" + String(s).padStart(2, "0");
-}
-
-function elapsedTimeStr(period: PeriodKey, remainingSec: number): string {
-  const total = periodLengthSec(period);
-  const elapsed = Math.max(0, total - remainingSec);
-  return formatClock(elapsed);
-}
 
 function nowHHMM(): string {
   return new Date().toTimeString().slice(0, 5);
@@ -360,53 +315,6 @@ function saveState(state: DemoState): void {
   } catch {
     // Fallback: in-memory only
   }
-}
-
-function computeGameSituation(scoringTeam: TeamKey, penalties: ActivePenalty[]): string {
-  const homeSh = Math.min(2, penalties.filter((p) => p.team === "home" && p.countsShorthanded).length);
-  const awaySh = Math.min(2, penalties.filter((p) => p.team === "away" && p.countsShorthanded).length);
-  const homeSkaters = 5 - homeSh;
-  const awaySkaters = 5 - awaySh;
-  const diff = scoringTeam === "home" ? homeSkaters - awaySkaters : awaySkaters - homeSkaters;
-  if (diff === 0) return "EQ";
-  if (diff === 1) return "PP1";
-  if (diff >= 2) return "PP2";
-  if (diff === -1) return "SH1";
-  return "SH2";
-}
-
-function formatSpeakerText(ev: MatchEvent): string {
-  const team = TEAM_NAMES[ev.team];
-  if (ev.type === "goal") {
-    const assists =
-      ev.assist1 && ev.assist2
-        ? ", assist " + ev.assist1 + " och " + ev.assist2
-        : ev.assist1
-          ? ", assist " + ev.assist1
-          : ", utan assist";
-    const gs = ev.gs && ev.gs !== "EQ" ? " (" + ev.gs + ")" : "";
-    const eng = ev.eng ? " i tom bur" : "";
-    return "Mål för " + team + " av nummer " + (ev.playerNo ?? "?") + assists + ", tid " + ev.timeStr + gs + eng + ".";
-  }
-  if (ev.type === "penalty") {
-    const who = ev.playerNo === 0 ? "lagstraff" : "nummer " + (ev.playerNo ?? "?");
-    return "Utvisning " + team + ", " + who + ", " + (ev.minutes ?? 2) + " minuter för " + (ev.offence ?? "förseelse") + ", tid " + ev.timeStr + ".";
-  }
-  if (ev.type === "pause") {
-    return ev.note ?? "Paus";
-  }
-  if (ev.type === "clock") {
-    return "Klocka justerad (speltid) " + elapsedTimeStr(ev.period, ev.fromSec ?? 0) + " → " + elapsedTimeStr(ev.period, ev.toSec ?? 0) + ".";
-  }
-  if (ev.type === "timeout") {
-    return "Timeout " + team + ", " + ev.period + " speltid " + ev.timeStr + ".";
-  }
-  if (ev.type === "goalie") {
-    if (ev.playerNo === 0) return team + " tar ut målvakten (tom kasse), " + ev.period + " " + ev.timeStr + ".";
-    if (!ev.prevGoalie) return "MV-byte " + team + ": nr " + ev.playerNo + " in i mål, " + ev.period + " " + ev.timeStr + ".";
-    return "MV-byte " + team + ": nr " + ev.prevGoalie + " ut, nr " + ev.playerNo + " in, " + ev.period + " " + ev.timeStr + ".";
-  }
-  return "Skott på mål av " + team + ", tid " + ev.timeStr + ".";
 }
 
 export default function App() {
@@ -541,8 +449,18 @@ export default function App() {
     return () => window.clearInterval(id);
   }, [pause.active]);
 
-  PERIOD_LEN = state.periodLen ?? 20 * 60;
-  OT_LEN = state.otLen ?? 5 * 60;
+  const lengths: PeriodLengths = periodLengthsFromState(state);
+  const periodLen = lengths.periodLen;
+  const otLen = lengths.otLen;
+  function periodLengthSec(p: PeriodKey): number {
+    return periodLengthSecWithLengths(p, lengths);
+  }
+  function elapsedTimeStr(period: PeriodKey, remainingSec: number): string {
+    return elapsedTimeStrWithLengths(period, remainingSec, lengths);
+  }
+  function formatSpeakerText(ev: MatchEvent): string {
+    return formatSpeakerTextWithLengths(ev, lengths);
+  }
   const numPeriods: 2 | 3 = state.numPeriods ?? 3;
   const phase = state.phase ?? "prep";
   const officials = state.officials ?? ["Domare 1", "Domare 2", "Linjedomare 1", "Linjedomare 2"];
@@ -562,8 +480,7 @@ export default function App() {
     if (v === null || v <= 0) return;
     setState((prev) => {
       const oldLen = prev.periodLen ?? 20 * 60;
-      let clockSec = prev.clockSec;
-      if (prev.period !== "OT") clockSec = prev.clockSec === oldLen ? v : Math.min(prev.clockSec, v);
+      const clockSec = clockAfterPeriodLenChange(prev.period, prev.clockSec, oldLen, v);
       return { ...prev, periodLen: v, clockSec };
     });
     setPeriodLenText("");
@@ -574,8 +491,7 @@ export default function App() {
     if (v === null || v <= 0) return;
     setState((prev) => {
       const oldLen = prev.otLen ?? 5 * 60;
-      let clockSec = prev.clockSec;
-      if (prev.period === "OT") clockSec = prev.clockSec === oldLen ? v : Math.min(prev.clockSec, v);
+      const clockSec = clockAfterOtLenChange(prev.period, prev.clockSec, oldLen, v);
       return { ...prev, otLen: v, clockSec };
     });
     setOtLenText("");
@@ -709,17 +625,14 @@ export default function App() {
     if (!clockRunning) return;
     const id = window.setInterval(() => {
       setState((prev) => {
-        if (prev.clockSec <= 0) {
+        const ticked = tickMatchClock(prev.clockSec, prev.activePenalties);
+        if (ticked.clockSec === prev.clockSec && ticked.activePenalties === prev.activePenalties) {
           return prev;
         }
-        const nextClock = prev.clockSec - 1;
-        const nextPenalties = prev.activePenalties
-          .map((p) => ({ ...p, remainingSec: p.remainingSec - 1 }))
-          .filter((p) => p.remainingSec > 0);
         return {
           ...prev,
-          clockSec: nextClock,
-          activePenalties: nextPenalties,
+          clockSec: ticked.clockSec,
+          activePenalties: ticked.activePenalties,
         };
       });
     }, 1000);
@@ -736,52 +649,19 @@ export default function App() {
   const otHomeDefends = state.otHomeDefends ?? null;
 
   function resolvedShotTeam(ev: MatchEvent): TeamKey {
-    if (ev.type === "goal") return ev.team;
-    if (ev.side) {
-      return attackingTeam(ev.side, ev.period, homeDefendsP1, state.numPeriods ?? 3, otHomeDefends);
-    }
-    return ev.team;
+    return resolvedShotTeamWithSides(ev, homeDefendsP1, state.numPeriods ?? 3, otHomeDefends);
   }
 
-  const stats = useMemo(() => {
-    let homeGoals = 0;
-    let awayGoals = 0;
-    let homeShots = 0;
-    let awayShots = 0;
-    const shotsByPeriod: Record<PeriodKey, { home: number; away: number }> = {
-      P1: { home: 0, away: 0 },
-      P2: { home: 0, away: 0 },
-      P3: { home: 0, away: 0 },
-      OT: { home: 0, away: 0 },
-    };
-    const periods = state.numPeriods ?? 3;
-    const p1Side = state.homeDefendsP1 ?? "sekretariat";
-    const otSide = state.otHomeDefends ?? null;
-    for (const ev of state.events) {
-      if (ev.type === "goal") {
-        if (ev.team === "home") {
-          homeGoals += 1;
-          homeShots += 1;
-          shotsByPeriod[ev.period].home += 1;
-        } else {
-          awayGoals += 1;
-          awayShots += 1;
-          shotsByPeriod[ev.period].away += 1;
-        }
-      } else if (ev.type === "shot") {
-        const team = ev.side ? attackingTeam(ev.side, ev.period, p1Side, periods, otSide) : ev.team;
-        if (team === "home") {
-          homeShots += 1;
-          shotsByPeriod[ev.period].home += 1;
-        } else {
-          awayShots += 1;
-          shotsByPeriod[ev.period].away += 1;
-        }
-      }
-    }
-    const unsyncedCount = state.events.filter((e) => !e.synced).length;
-    return { homeGoals, awayGoals, homeShots, awayShots, shotsByPeriod, unsyncedCount };
-  }, [state.events, state.homeDefendsP1, state.numPeriods, state.otHomeDefends]);
+  const stats = useMemo(
+    () =>
+      computeMatchStats(
+        state.events,
+        state.homeDefendsP1 ?? "sekretariat",
+        state.numPeriods ?? 3,
+        state.otHomeDefends ?? null
+      ),
+    [state.events, state.homeDefendsP1, state.numPeriods, state.otHomeDefends]
+  );
 
   const speakerEvents = useMemo(
     () => state.events.filter((e) => e.type !== "shot" && e.type !== "clock"),
@@ -793,7 +673,7 @@ export default function App() {
     setState((prev) => ({
       ...prev,
       period: p,
-      clockSec: periodLengthSec(p),
+      clockSec: clockAfterPeriodChange(p, lengths),
     }));
   }
 
@@ -803,9 +683,7 @@ export default function App() {
       const to = Math.max(0, Math.min(maxSec, newSec));
       if (to === prev.clockSec) return prev;
       const delta = prev.clockSec - to;
-      const nextPens = prev.activePenalties
-        .map((p) => ({ ...p, remainingSec: Math.min(p.minutes * 60, p.remainingSec - delta) }))
-        .filter((p) => p.remainingSec > 0);
+      const nextPens = adjustPenaltiesForClockDelta(prev.activePenalties, delta);
       const ev: MatchEvent = {
         id: "ev_" + Date.now() + "_" + Math.random().toString(36).slice(2, 6),
         type: "clock",
@@ -824,10 +702,10 @@ export default function App() {
   // Internt: clockSec = återstående tid i perioden. Speltid = periodlängd − clockSec.
   const clockMode: "down" | "up" = state.clockMode ?? "down";
   function dispSec(internal: number): number {
-    return clockMode === "down" ? internal : periodLengthSec(state.period) - internal;
+    return displayedClockSec(internal, state.period, clockMode, lengths);
   }
   function fromDisp(shown: number): number {
-    return clockMode === "down" ? shown : periodLengthSec(state.period) - shown;
+    return remainingFromDisplayed(shown, state.period, clockMode, lengths);
   }
 
   function adjustClock(delta: number): void {
@@ -865,14 +743,7 @@ export default function App() {
       eng: goalEng,
       plusLine: goalPlusLine,
       minusLine: goalMinusLine,
-      side: homeDefendsSide(
-        state.period,
-        homeDefendsP1,
-        state.numPeriods ?? 3,
-        otHomeDefends
-      ) === "sekretariat"
-        ? (goalTeam === "home" ? "bortre" : "sekretariat")
-        : (goalTeam === "home" ? "sekretariat" : "bortre"),
+      side: goalAttackedSide(goalTeam, state.period, homeDefendsP1, state.numPeriods ?? 3, otHomeDefends),
       synced: !state.offlineSim,
     };
     setState((prev) => ({
@@ -964,15 +835,14 @@ export default function App() {
   }
 
   function shotsAgainstSide(side: SideKey, period?: PeriodKey): number {
-    return state.events.filter((e) => {
-      if (e.type !== "shot" && e.type !== "goal") return false;
-      if (period && e.period !== period) return false;
-      if (e.side) return e.side === side;
-      if (e.type !== "goal") return false;
-      const defended = homeDefendsSide(e.period, homeDefendsP1, state.numPeriods ?? 3, otHomeDefends);
-      const attacked = e.team === "home" ? oppositeSide(defended) : defended;
-      return attacked === side;
-    }).length;
+    return shotsAgainstSideWithSides(
+      state.events,
+      side,
+      homeDefendsP1,
+      state.numPeriods ?? 3,
+      otHomeDefends,
+      period
+    );
   }
 
   function chooseRole(role: RoleKey): void {
@@ -1455,7 +1325,7 @@ export default function App() {
               {([
                 { label: "Laguppställning Hemma", ok: state.homeLocked, action: "Till Lag", go: () => { setLineupTeam("home"); setTab("lineup"); } },
                 { label: "Laguppställning Borta", ok: state.awayLocked, action: "Till Lag", go: () => { setLineupTeam("away"); setTab("lineup"); } },
-                { label: "Matchinställningar (" + numPeriods + " × " + formatClock(PERIOD_LEN) + ")", ok: !!state.settingsOk, action: state.settingsOk ? "Ändra" : "Bekräfta", go: () => patchState({ settingsOk: !state.settingsOk }) },
+                { label: "Matchinställningar (" + numPeriods + " × " + formatClock(periodLen) + ")", ok: !!state.settingsOk, action: state.settingsOk ? "Ändra" : "Bekräfta", go: () => patchState({ settingsOk: !state.settingsOk }) },
                 { label: "Funktionärer", ok: !!state.officialsOk, action: state.officialsOk ? "Ändra" : "Bekräfta", go: () => patchState({ officialsOk: !state.officialsOk }) },
                 { label: "Hemmalaget försvarar i period 1: " + SIDE_LABELS[homeDefendsP1], ok: !!state.sidesOk, action: state.sidesOk ? "Ändra" : "Bekräfta", go: () => patchState({ sidesOk: !state.sidesOk }) },
               ]).map((it) => (
@@ -3162,9 +3032,9 @@ export default function App() {
                 ))}
               </div>
               {([
-                { label: "Periodlängd", now: PERIOD_LEN, text: periodLenText, set: setPeriodLenText, save: savePeriodLen },
+                { label: "Periodlängd", now: periodLen, text: periodLenText, set: setPeriodLenText, save: savePeriodLen },
                 { label: "Paustid", now: pause.length, text: pauseLenText2, set: setPauseLenText2, save: () => { const v = parseMmSs(pauseLenText2); if (v !== null && v > 0) { setPause({ length: v }); setPauseLenText2(""); } } },
-                { label: "Förlängning (OT)", now: OT_LEN, text: otLenText, set: setOtLenText, save: saveOtLen },
+                { label: "Förlängning (OT)", now: otLen, text: otLenText, set: setOtLenText, save: saveOtLen },
               ]).map((f) => (
                 <div key={f.label} style={{ marginBottom: 10 }}>
                   <div style={{ fontSize: 13, color: theme.text.secondary, marginBottom: 4 }}>{f.label}: nu {formatClock(f.now)}</div>

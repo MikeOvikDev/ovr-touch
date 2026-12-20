@@ -14,6 +14,8 @@
     "noEmit": true,
 
     /* Linting */
+    "strict": true,
+    "types": ["node", "vitest/config"],
     "noUnusedLocals": true,
     "noUnusedParameters": true,
     "erasableSyntaxOnly": true,
