@@ -36,16 +36,22 @@ import {
   type TeamKey,
 } from "../matchLogic";
 import { matchReducer } from "../reducer";
-import { loadState, newEventId, nowHHMM, saveState, shuffledList, tabForRole } from "../storage";
+import { loadMatch, newEventId, nowHHMM, saveState, shuffledList, tabForRole } from "../storage";
 import type { CueKey, DemoState, MusicState, PauseState, TabKey } from "../types";
 
 export function useMatchApp() {
   const theme = useGrokTheme();
-  const [state, dispatch] = useReducer(matchReducer, undefined, loadState);
+  const [boot] = useState(() => loadMatch());
+  const [state, dispatch] = useReducer(matchReducer, boot.state);
   const stateRef = useRef(state);
-  stateRef.current = state;
-  const [tab, setTab] = useState<TabKey>(() => tabForRole(loadState().role));
+  const persistRef = useRef(boot.persist);
+  const [tab, setTab] = useState<TabKey>(() => tabForRole(boot.state.role));
   const [clockRunning, setClockRunning] = useState<boolean>(false);
+  const loadError = boot.error;
+
+  useEffect(() => {
+    stateRef.current = state;
+  }, [state]);
 
   const music: MusicState = state.music ?? DEFAULT_MUSIC;
   const pendingCueRef = useRef<CueKey | null>(null);
@@ -323,6 +329,7 @@ export function useMatchApp() {
   }
 
   useEffect(() => {
+    if (!persistRef.current) return;
     saveState(state);
   }, [state]);
 
@@ -570,6 +577,7 @@ export function useMatchApp() {
     setEditingId(null);
     const fresh = makeInitialState();
     dispatch({ type: "reset" });
+    persistRef.current = true;
     saveState(fresh);
     setTab("intro");
   }
@@ -645,6 +653,7 @@ export function useMatchApp() {
 
   return {
     theme,
+    loadError,
     inMatch,
     clockBarBg,
     shellStyle,

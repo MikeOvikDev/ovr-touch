@@ -74,8 +74,9 @@ function withVersion(state: DemoState): DemoState {
 }
 
 function prepend(state: DemoState, event: MatchEvent): MatchEvent[] {
-  const upcasted = upcastEvent(event) ?? event;
-  return [{ ...upcasted, schemaversion: SCHEMA_VERSION }, ...state.events];
+  const upcasted = upcastEvent(event);
+  const next = upcasted.ok ? upcasted.value : event;
+  return [{ ...next, schemaversion: SCHEMA_VERSION }, ...state.events];
 }
 
 function musicOf(state: DemoState): MusicState {
@@ -91,8 +92,8 @@ export function matchReducer(state: DemoState, action: MatchAction): DemoState {
     case "reset":
       return makeInitialState();
     case "hydrate": {
-      const next = upcastState(action.raw, makeInitialState());
-      return next ?? makeInitialState();
+      const next = upcastState(action.raw);
+      return next.ok ? next.value : state;
     }
     case "patch":
       return withVersion({ ...state, ...action.patch });

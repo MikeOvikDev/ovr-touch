@@ -1,3 +1,5 @@
 # Ägare för workflowar och kärnlogik. Kräver Mikaels granskning innan merge.
 .github/workflows/ @MikeOvikDev
 src/matchLogic.ts @MikeOvikDev
+src/reducer.ts @MikeOvikDev
+src/schema.ts @MikeOvikDev

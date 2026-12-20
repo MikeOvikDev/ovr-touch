@@ -3,15 +3,48 @@ import { upcastState } from "./schema";
 import type { RoleKey } from "./matchLogic";
 import type { DemoState, TabKey } from "./types";
 
-export function loadState(): DemoState {
+export const QUARANTINE_KEY = STORAGE_KEY + "_quarantine";
+
+export interface LoadOutcome {
+  state: DemoState;
+  error: string | null;
+  persist: boolean;
+}
+
+function quarantineRaw(raw: string): void {
   try {
-    const raw = window.localStorage.getItem(STORAGE_KEY);
-    if (!raw) return makeInitialState();
-    const parsed: unknown = JSON.parse(raw);
-    return upcastState(parsed, makeInitialState()) ?? makeInitialState();
+    window.localStorage.setItem(QUARANTINE_KEY, raw);
   } catch {
-    return makeInitialState();
+    // Karantänen är bästa möjliga kopia. Originalnyckeln lämnas orörd även om kopian misslyckas.
   }
+}
+
+export function loadMatch(): LoadOutcome {
+  let raw: string | null = null;
+  try {
+    raw = window.localStorage.getItem(STORAGE_KEY);
+    if (!raw) return { state: makeInitialState(), error: null, persist: true };
+    const parsed: unknown = JSON.parse(raw);
+    const result = upcastState(parsed);
+    if (result.ok) return { state: result.value, error: null, persist: true };
+    quarantineRaw(raw);
+    return {
+      state: makeInitialState(),
+      error: "Sparad matchdata kunde inte läsas och har lagts i karantän. Originalet är orört.",
+      persist: false,
+    };
+  } catch {
+    if (raw) quarantineRaw(raw);
+    return {
+      state: makeInitialState(),
+      error: "Sparad matchdata kunde inte läsas och har lagts i karantän. Originalet är orört.",
+      persist: false,
+    };
+  }
+}
+
+export function loadState(): DemoState {
+  return loadMatch().state;
 }
 
 export function saveState(state: DemoState): void {

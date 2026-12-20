@@ -1,20 +1,56 @@
 import { describe, expect, it } from "vitest";
 import { makeInitialState } from "./demoData";
-import { SCHEMA_VERSION, upcastEvent, upcastState } from "./schema";
+import { SCHEMA_VERSION, upcastEvent, upcastEvents, upcastState } from "./schema";
+
+function legacyGoal(extra: Record<string, unknown> = {}) {
+  return {
+    id: "ev_legacy",
+    type: "goal",
+    team: "home",
+    period: "P1",
+    time: "03:12",
+    player: 11,
+    assist1: 7,
+    synced: false,
+    ...extra,
+  };
+}
+
+function savedState(extra: Record<string, unknown> = {}) {
+  const fallback = makeInitialState();
+  return {
+    period: "P2",
+    clockSec: 600,
+    homeLineup: fallback.homeLineup,
+    awayLineup: fallback.awayLineup,
+    homeLocked: true,
+    awayLocked: true,
+    homeGoalie: 1,
+    awayGoalie: 35,
+    events: [
+      {
+        id: "ev_old",
+        type: "shot",
+        team: "away",
+        period: "P2",
+        time: "01:00",
+        side: "sekretariat",
+        synced: true,
+      },
+    ],
+    activePenalties: [],
+    offlineSim: false,
+    lastSyncText: "Ej skickad ännu (demo)",
+    ...extra,
+  };
+}
 
 describe("uppcaster", () => {
   it("läser en äldre händelse utan schemaversion och med fälten time och player", () => {
-    const event = upcastEvent({
-      id: "ev_legacy",
-      type: "goal",
-      team: "home",
-      period: "P1",
-      time: "03:12",
-      player: 11,
-      assist1: 7,
-      synced: false,
-    });
-    expect(event).toMatchObject({
+    const result = upcastEvent(legacyGoal());
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.value).toMatchObject({
       id: "ev_legacy",
       type: "goal",
       team: "home",
@@ -27,8 +63,8 @@ describe("uppcaster", () => {
     });
   });
 
-  it("läser camelCase-versionen schemaVersion som äldre alias", () => {
-    const event = upcastEvent({
+  it("läser camelCase-versionen schemaVersion när synced finns", () => {
+    const result = upcastEvent({
       schemaVersion: 0,
       id: "ev_pen",
       type: "penalty",
@@ -38,62 +74,72 @@ describe("uppcaster", () => {
       playerNo: 10,
       minutes: 2,
       offence: "Hakning",
+      synced: true,
     });
-    expect(event?.schemaversion).toBe(SCHEMA_VERSION);
-    expect(event?.synced).toBe(true);
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.value.schemaversion).toBe(SCHEMA_VERSION);
+    expect(result.value.synced).toBe(true);
   });
 
   it("avvisar en händelse med högre schemaversion än klienten förstår", () => {
-    expect(
-      upcastEvent({
-        schemaversion: SCHEMA_VERSION + 1,
-        id: "ev_future",
-        type: "goal",
-        team: "home",
-        period: "P1",
-        timeStr: "01:00",
-        synced: true,
-      })
-    ).toBeNull();
+    const result = upcastEvent(legacyGoal({ schemaversion: SCHEMA_VERSION + 1 }));
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.quarantine).toHaveLength(1);
   });
 
-  it("läser sparat demoläge utan schemaversion och fyller i prototypens standardvärden", () => {
-    const fallback = makeInitialState();
-    const loaded = upcastState(
-      {
-        period: "P2",
-        clockSec: 600,
-        homeLineup: fallback.homeLineup,
-        awayLineup: fallback.awayLineup,
-        homeLocked: true,
-        awayLocked: true,
-        homeGoalie: 1,
-        awayGoalie: 35,
-        events: [
-          {
-            id: "ev_old",
-            type: "shot",
-            team: "away",
-            period: "P2",
-            time: "01:00",
-            side: "sekretariat",
-          },
-        ],
-        activePenalties: [],
-        offlineSim: false,
-        lastSyncText: "Ej skickad ännu (demo)",
-      },
-      fallback
-    );
-    expect(loaded?.schemaversion).toBe(SCHEMA_VERSION);
-    expect(loaded?.period).toBe("P2");
-    expect(loaded?.clockMode).toBe("down");
-    expect(loaded?.homeDefendsP1).toBe("sekretariat");
-    expect(loaded?.role).toBeNull();
-    expect(loaded?.events[0]).toMatchObject({
+  it("avvisar saknat lag och saknad tid utan att fylla i standardvärden", () => {
+    const missingTeam = upcastEvent(legacyGoal({ team: undefined }));
+    const missingTime = upcastEvent({
+      id: "ev_tid",
+      type: "goal",
+      team: "away",
+      period: "P1",
+      synced: true,
+    });
+    expect(missingTeam.ok).toBe(false);
+    expect(missingTime.ok).toBe(false);
+    if (!missingTeam.ok) expect(missingTeam.reason).toMatch(/lag/);
+    if (!missingTime.ok) expect(missingTime.reason).toMatch(/tid/);
+  });
+
+  it("avvisar negativ, NaN och framtida schemaversion", () => {
+    expect(upcastEvent(legacyGoal({ schemaversion: -1 })).ok).toBe(false);
+    expect(upcastEvent(legacyGoal({ schemaversion: Number.NaN })).ok).toBe(false);
+    expect(upcastEvent(legacyGoal({ schemaversion: SCHEMA_VERSION + 1 })).ok).toBe(false);
+    expect(upcastState(savedState({ schemaversion: 0.5 })).ok).toBe(false);
+  });
+
+  it("lägger en trasig händelse i karantän i stället för att filtrera bort den", () => {
+    const result = upcastEvents([
+      legacyGoal({ id: "ev_ok" }),
+      { id: "ev_trasig", type: "goal", period: "P1", timeStr: "01:00", synced: true },
+    ]);
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.quarantine).toHaveLength(1);
+    expect(result.quarantine[0]?.path).toBe("events[1].team");
+  });
+
+  it("läser sparat demoläge utan schemaversion och behåller prototypens standardvärden för saknade tillval", () => {
+    const loaded = upcastState(savedState());
+    expect(loaded.ok).toBe(true);
+    if (!loaded.ok) return;
+    expect(loaded.value.schemaversion).toBe(SCHEMA_VERSION);
+    expect(loaded.value.period).toBe("P2");
+    expect(loaded.value.clockMode).toBe("down");
+    expect(loaded.value.homeDefendsP1).toBe("sekretariat");
+    expect(loaded.value.role).toBeNull();
+    expect(loaded.value.events[0]).toMatchObject({
       id: "ev_old",
       timeStr: "01:00",
       schemaversion: SCHEMA_VERSION,
     });
+  });
+
+  it("avvisar matchläge med ogiltig klocka i stället för att använda fallback", () => {
+    expect(upcastState(savedState({ clockSec: -1 })).ok).toBe(false);
+    expect(upcastState(savedState({ clockSec: Number.NaN })).ok).toBe(false);
   });
 });
