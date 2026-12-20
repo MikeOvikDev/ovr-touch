@@ -445,4 +445,19 @@ describe("matchReducer", () => {
     expect(hydrated.events[0]?.playerNo).toBe(18);
     expect(hydrated.events[0]?.schemaversion).toBe(SCHEMA_VERSION);
   });
+
+  it("låter speakern kvittera en händelse som uppläst", () => {
+    let state = matchReducer(makeInitialState(), {
+      type: "confirm_goal",
+      event: goalEvent("ev_goal"),
+      lastSyncText: "ok",
+    });
+    state = matchReducer(state, { type: "ack_speaker", eventId: "ev_goal" });
+    expect(state.speakerAckedIds).toEqual(["ev_goal"]);
+    state = matchReducer(state, { type: "ack_speaker", eventId: "ev_goal" });
+    expect(state.speakerAckedIds).toEqual(["ev_goal"]);
+    state = matchReducer(state, { type: "undo_last" });
+    expect(state.events).toHaveLength(0);
+    expect(state.speakerAckedIds).toEqual([]);
+  });
 });

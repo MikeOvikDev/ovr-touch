@@ -491,6 +491,12 @@ export function upcastState(raw: unknown): UpcastResult<DemoState> {
     state.approve = { home: raw.approve.home, away: raw.approve.away };
   }
   if (typeof raw.signedAt === "string") state.signedAt = raw.signedAt;
+  if (raw.speakerAckedIds !== undefined) {
+    if (!Array.isArray(raw.speakerAckedIds) || !raw.speakerAckedIds.every((id) => typeof id === "string")) {
+      return fail("Ogiltig lista med kvitterade speakerhändelser", raw, "speakerAckedIds");
+    }
+    state.speakerAckedIds = raw.speakerAckedIds;
+  }
 
   if (version.value >= 2) {
     if (raw.otSkaters !== 3 && raw.otSkaters !== 4) return fail("Matchläget saknar giltig övertidsnumerär", raw, "otSkaters");

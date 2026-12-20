@@ -16,7 +16,8 @@ export function shellStyle(theme: GrokTheme, inMatch: boolean): CSSProperties {
 }
 
 export const phoneStyle: CSSProperties = {
-  maxWidth: 460,
+  width: "100%",
+  maxWidth: 1280,
   margin: "0 auto",
   display: "flex",
   flexDirection: "column",
@@ -35,6 +36,7 @@ export function cardStyle(theme: GrokTheme): CSSProperties {
 export function btnBase(theme: GrokTheme): CSSProperties {
   return {
     minHeight: 56,
+    minWidth: 44,
     borderRadius: theme.radius.lg,
     border: "1px solid " + theme.border.strong,
     background: theme.bg.subtle,

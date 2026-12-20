@@ -20,7 +20,7 @@ function AppShell() {
   return (
     <div style={shellStyle}>
       <ClockBar />
-      <div style={phoneStyle}>
+      <div className="app-frame" style={phoneStyle}>
         {loadError && (
           <div
             role="alert"

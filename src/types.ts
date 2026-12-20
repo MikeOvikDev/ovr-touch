@@ -66,4 +66,6 @@ export interface DemoState {
   hockeyRules?: Partial<HockeyRulesConfig>;
   /** `manual` när klocksignal saknas. */
   clockInput?: "simulated" | "manual";
+  /** Händelse-id som speakern har markerat som upplästa. */
+  speakerAckedIds?: string[];
 }

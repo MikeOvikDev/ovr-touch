@@ -1,7 +1,7 @@
 :root {
   color-scheme: light dark;
   --page-bg: #fcfcfc;
-  --page-fg: #141414;
+  --page-fg: #0d0d0d;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -64,10 +64,93 @@ a {
 button {
   -webkit-user-select: none;
   user-select: none;
+  min-height: 44px;
+  min-width: 44px;
 }
 
 input,
 textarea,
 select {
   font-size: 16px;
+  min-height: 44px;
+}
+
+.app-frame {
+  width: 100%;
+  max-width: 1280px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.ovr-match {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.ovr-match-board,
+.ovr-match-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+.speaker-layout,
+.box-layout {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+@media (min-width: 768px) {
+  .app-frame {
+    gap: 16px;
+  }
+
+  .ovr-match {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    align-items: start;
+    gap: 16px;
+  }
+
+  .speaker-layout {
+    display: grid;
+    grid-template-columns: minmax(0, 1.2fr) minmax(0, 0.8fr);
+    align-items: start;
+    gap: 16px;
+  }
+
+  .box-layout {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    align-items: start;
+    gap: 16px;
+  }
+}
+
+@media (min-width: 768px) and (orientation: portrait) {
+  .ovr-match {
+    grid-template-columns: minmax(0, 0.95fr) minmax(0, 1.05fr);
+  }
+}
+
+@media (min-width: 1024px) and (orientation: landscape) {
+  .ovr-match {
+    grid-template-columns: minmax(340px, 0.9fr) minmax(380px, 1.1fr);
+    gap: 20px;
+  }
+
+  .speaker-layout,
+  .box-layout {
+    gap: 20px;
+  }
+}
+
+.ovr-match.ovr-match-clock-only {
+  display: flex;
+  flex-direction: column;
 }

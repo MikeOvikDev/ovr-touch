@@ -17,7 +17,7 @@ export function DemoHeader() {
         >
           <div>
             <div style={{ fontSize: 18, fontWeight: 700, letterSpacing: "-0.01em" }}>
-              OVR Touch — Mobilprototyp
+              OVR Touch — Matchprotokoll
             </div>
             <div style={{ fontSize: 12, color: theme.text.secondary }}>
               DEMO · Fiktiva lag · Ingen koppling till SIF
@@ -28,7 +28,7 @@ export function DemoHeader() {
               type="button"
               onClick={() => setTab("intro")}
               style={{
-                minHeight: 40,
+                minHeight: 44,
                 padding: "6px 12px",
                 borderRadius: theme.radius.md,
                 border: "1px solid " + theme.border.default,
@@ -45,7 +45,7 @@ export function DemoHeader() {
               type="button"
               onClick={resetDemo}
               style={{
-                minHeight: 40,
+                minHeight: 44,
                 padding: "6px 12px",
                 borderRadius: theme.radius.md,
                 border: "1px solid " + theme.border.default,

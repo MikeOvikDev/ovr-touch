@@ -78,7 +78,7 @@ export function LogView() {
                               type="button"
                               onClick={() => startEditEvent(ev)}
                               style={{
-                                minHeight: 42,
+                                minHeight: 44,
                                 padding: "4px 12px",
                                 borderRadius: theme.radius.md,
                                 border: "1px solid " + theme.border.strong,
@@ -96,7 +96,7 @@ export function LogView() {
                               disabled={ev.type === "clock" && !canControlClock(state.role)}
                               onClick={() => deleteEvent(ev.id)}
                               style={{
-                                minHeight: 42,
+                                minHeight: 44,
                                 padding: "4px 12px",
                                 borderRadius: theme.radius.md,
                                 border: "1px solid " + theme.border.default,
@@ -124,7 +124,7 @@ export function LogView() {
                                 style={{
                                   width: "100%",
                                   boxSizing: "border-box",
-                                  minHeight: 40,
+                                  minHeight: 44,
                                   padding: "4px 8px",
                                   borderRadius: theme.radius.sm,
                                   border: "1px solid " + theme.border.strong,
@@ -143,7 +143,7 @@ export function LogView() {
                                   style={{
                                     width: "100%",
                                     boxSizing: "border-box",
-                                    minHeight: 40,
+                                    minHeight: 44,
                                     padding: "4px 8px",
                                     borderRadius: theme.radius.sm,
                                     border: "1px solid " + theme.border.strong,
@@ -165,7 +165,7 @@ export function LogView() {
                                   style={{
                                     width: "100%",
                                     boxSizing: "border-box",
-                                    minHeight: 40,
+                                    minHeight: 44,
                                     padding: "4px 8px",
                                     borderRadius: theme.radius.sm,
                                     border: "1px solid " + theme.border.strong,
@@ -183,7 +183,7 @@ export function LogView() {
                                   style={{
                                     width: "100%",
                                     boxSizing: "border-box",
-                                    minHeight: 40,
+                                    minHeight: 44,
                                     padding: "4px 8px",
                                     borderRadius: theme.radius.sm,
                                     border: "1px solid " + theme.border.strong,
@@ -204,7 +204,7 @@ export function LogView() {
                                 style={{
                                   width: "100%",
                                   boxSizing: "border-box",
-                                  minHeight: 40,
+                                  minHeight: 44,
                                   padding: "4px 8px",
                                   borderRadius: theme.radius.sm,
                                   border: "1px solid " + theme.border.strong,

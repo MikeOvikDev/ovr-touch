@@ -245,4 +245,16 @@ describe("uppcaster", () => {
     expect(upcastState(savedState({ clockSec: -1 })).ok).toBe(false);
     expect(upcastState(savedState({ clockSec: Number.NaN })).ok).toBe(false);
   });
+
+  it("läser speakerns kvitterade händelse-id", () => {
+    const loaded = upcastState(savedState({ speakerAckedIds: ["ev_goal", "ev_pen"] }));
+    expect(loaded.ok).toBe(true);
+    if (!loaded.ok) return;
+    expect(loaded.value.speakerAckedIds).toEqual(["ev_goal", "ev_pen"]);
+  });
+
+  it("avvisar ogiltiga kvitterade speaker-id i stället för att fylla i tyst", () => {
+    expect(upcastState(savedState({ speakerAckedIds: ["ev_goal", 12, "ev_pen"] })).ok).toBe(false);
+    expect(upcastState(savedState({ speakerAckedIds: "ev_goal" })).ok).toBe(false);
+  });
 });
