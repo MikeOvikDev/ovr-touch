@@ -7,9 +7,21 @@ import {
   type ChangeEvent,
 } from "react";
 import { useGrokTheme } from "./theme";
+import {
+  ROLES,
+  SIDE_LABELS,
+  TEAM_NAMES,
+  attackingTeam,
+  defendingTeam,
+  homeDefendsSide,
+  oppositeSide,
+  sideForRole,
+  type RoleKey,
+  type SideKey,
+} from "./matchLogic";
 
 type TeamKey = "home" | "away";
-type TabKey = "match" | "lineup" | "log" | "speaker" | "music";
+type TabKey = "intro" | "match" | "lineup" | "log" | "speaker" | "music" | "box";
 type PeriodKey = "P1" | "P2" | "P3" | "OT";
 type Position = "MV" | "VB" | "HB" | "C" | "VF" | "HF";
 
@@ -54,6 +66,7 @@ interface MatchEvent {
   note?: string;
   toSec?: number;
   penSnapshot?: ActivePenalty[];
+  side?: SideKey;
   synced: boolean;
 }
 
@@ -82,6 +95,10 @@ interface DemoState {
   officials?: string[];
   approve?: { home: boolean; away: boolean };
   signedAt?: string;
+  role?: RoleKey | null;
+  homeDefendsP1?: SideKey;
+  sidesOk?: boolean;
+  otHomeDefends?: SideKey | null;
 }
 
 const TRACKS = [
@@ -153,11 +170,6 @@ function parseMmSs(v: string): number | null {
 }
 
 const STORAGE_KEY = "ovr_touch_demo_v1";
-
-const TEAM_NAMES: Record<TeamKey, string> = {
-  home: "Hemmalaget",
-  away: "Bortalaget",
-};
 
 const HOME_ROSTER: Player[] = [
   { no: 1, pos: "MV" },
@@ -283,6 +295,10 @@ function makeInitialState(): DemoState {
     offlineSim: false,
     lastSyncText: "Ej skickad ännu (demo)",
     clockMode: "down",
+    role: null,
+    homeDefendsP1: "sekretariat",
+    sidesOk: false,
+    otHomeDefends: null,
   };
 }
 
@@ -294,10 +310,48 @@ function loadState(): DemoState {
     if (!parsed || typeof parsed.clockSec !== "number" || !Array.isArray(parsed.events)) {
       return makeInitialState();
     }
-    return { ...parsed, clockMode: parsed.clockMode ?? "down" };
+    return {
+      ...parsed,
+      clockMode: parsed.clockMode ?? "down",
+      homeDefendsP1: parsed.homeDefendsP1 ?? "sekretariat",
+      otHomeDefends: parsed.otHomeDefends ?? null,
+      sidesOk: parsed.sidesOk ?? false,
+      role: parsed.role ?? null,
+    };
   } catch {
     return makeInitialState();
   }
+}
+
+function visibleTabs(role?: RoleKey | null): { id: TabKey; label: string }[] {
+  if (role === "tidtagare") {
+    return [
+      { id: "match", label: "Klocka" },
+      { id: "music", label: "Inställn." },
+    ];
+  }
+  if (role === "speaker") {
+    return [
+      { id: "speaker", label: "Speaker" },
+      { id: "music", label: "Inställn." },
+    ];
+  }
+  if (role === "boxSekretariat" || role === "boxBortre") {
+    return [{ id: "box", label: "Bås" }];
+  }
+  return [
+    { id: "match", label: "Match" },
+    { id: "lineup", label: "Lag" },
+    { id: "log", label: "Logg" },
+    { id: "music", label: "Inställn." },
+  ];
+}
+
+function tabForRole(role?: RoleKey | null): TabKey {
+  if (!role) return "intro";
+  if (role === "speaker") return "speaker";
+  if (role === "boxSekretariat" || role === "boxBortre") return "box";
+  return "match";
 }
 
 function saveState(state: DemoState): void {
@@ -358,7 +412,7 @@ function formatSpeakerText(ev: MatchEvent): string {
 export default function App() {
   const theme = useGrokTheme();
   const [state, setState] = useState<DemoState>(() => loadState());
-  const [tab, setTab] = useState<TabKey>("match");
+  const [tab, setTab] = useState<TabKey>(() => tabForRole(loadState().role));
   const [clockRunning, setClockRunning] = useState<boolean>(false);
 
   // Goal wizard state
@@ -535,8 +589,9 @@ export default function App() {
       period: "P1",
       clockSec: prev.periodLen ?? 20 * 60,
       events: logNote(prev, "Match startad"),
+      otHomeDefends: null,
     }));
-    setTab("match");
+    setTab(tabForRole(state.role));
   }
 
   function goToEnd(): void {
@@ -677,28 +732,56 @@ export default function App() {
     }
   }, [clockRunning, state.clockSec]);
 
+  const homeDefendsP1: SideKey = state.homeDefendsP1 ?? "sekretariat";
+  const otHomeDefends = state.otHomeDefends ?? null;
+
+  function resolvedShotTeam(ev: MatchEvent): TeamKey {
+    if (ev.type === "goal") return ev.team;
+    if (ev.side) {
+      return attackingTeam(ev.side, ev.period, homeDefendsP1, state.numPeriods ?? 3, otHomeDefends);
+    }
+    return ev.team;
+  }
+
   const stats = useMemo(() => {
     let homeGoals = 0;
     let awayGoals = 0;
     let homeShots = 0;
     let awayShots = 0;
+    const shotsByPeriod: Record<PeriodKey, { home: number; away: number }> = {
+      P1: { home: 0, away: 0 },
+      P2: { home: 0, away: 0 },
+      P3: { home: 0, away: 0 },
+      OT: { home: 0, away: 0 },
+    };
+    const periods = state.numPeriods ?? 3;
+    const p1Side = state.homeDefendsP1 ?? "sekretariat";
+    const otSide = state.otHomeDefends ?? null;
     for (const ev of state.events) {
       if (ev.type === "goal") {
         if (ev.team === "home") {
           homeGoals += 1;
           homeShots += 1;
+          shotsByPeriod[ev.period].home += 1;
         } else {
           awayGoals += 1;
           awayShots += 1;
+          shotsByPeriod[ev.period].away += 1;
         }
       } else if (ev.type === "shot") {
-        if (ev.team === "home") homeShots += 1;
-        else awayShots += 1;
+        const team = ev.side ? attackingTeam(ev.side, ev.period, p1Side, periods, otSide) : ev.team;
+        if (team === "home") {
+          homeShots += 1;
+          shotsByPeriod[ev.period].home += 1;
+        } else {
+          awayShots += 1;
+          shotsByPeriod[ev.period].away += 1;
+        }
       }
     }
     const unsyncedCount = state.events.filter((e) => !e.synced).length;
-    return { homeGoals, awayGoals, homeShots, awayShots, unsyncedCount };
-  }, [state.events]);
+    return { homeGoals, awayGoals, homeShots, awayShots, shotsByPeriod, unsyncedCount };
+  }, [state.events, state.homeDefendsP1, state.numPeriods, state.otHomeDefends]);
 
   const speakerEvents = useMemo(
     () => state.events.filter((e) => e.type !== "shot" && e.type !== "clock"),
@@ -782,6 +865,14 @@ export default function App() {
       eng: goalEng,
       plusLine: goalPlusLine,
       minusLine: goalMinusLine,
+      side: homeDefendsSide(
+        state.period,
+        homeDefendsP1,
+        state.numPeriods ?? 3,
+        otHomeDefends
+      ) === "sekretariat"
+        ? (goalTeam === "home" ? "bortre" : "sekretariat")
+        : (goalTeam === "home" ? "sekretariat" : "bortre"),
       synced: !state.offlineSim,
     };
     setState((prev) => ({
@@ -841,11 +932,13 @@ export default function App() {
     setPenTeam(null);
   }
 
-  function addQuickEvent(type: "shot", team: TeamKey): void {
+  function addShotOnSide(side: SideKey): void {
+    const team = attackingTeam(side, state.period, homeDefendsP1, state.numPeriods ?? 3, otHomeDefends);
     const ev: MatchEvent = {
       id: "ev_" + Date.now() + "_" + Math.random().toString(36).slice(2, 6),
-      type,
+      type: "shot",
       team,
+      side,
       period: state.period,
       timeStr: elapsedTimeStr(state.period, state.clockSec),
       synced: !state.offlineSim,
@@ -855,6 +948,36 @@ export default function App() {
       events: [ev, ...prev.events],
       lastSyncText: prev.offlineSim ? "Offline-kö (väntar på nät)" : "Synkad (demo) kl. " + nowHHMM(),
     }));
+  }
+
+  function removeShotOnSide(side: SideKey): void {
+    setState((prev) => {
+      const idx = prev.events.findIndex((e) => e.type === "shot" && e.side === side && e.period === prev.period);
+      if (idx === -1) return prev;
+      return { ...prev, events: prev.events.filter((_, i) => i !== idx) };
+    });
+  }
+
+  function eventLabel(ev: MatchEvent): string {
+    if (ev.type === "shot") return formatSpeakerText({ ...ev, team: resolvedShotTeam(ev) });
+    return formatSpeakerText(ev);
+  }
+
+  function shotsAgainstSide(side: SideKey, period?: PeriodKey): number {
+    return state.events.filter((e) => {
+      if (e.type !== "shot" && e.type !== "goal") return false;
+      if (period && e.period !== period) return false;
+      if (e.side) return e.side === side;
+      if (e.type !== "goal") return false;
+      const defended = homeDefendsSide(e.period, homeDefendsP1, state.numPeriods ?? 3, otHomeDefends);
+      const attacked = e.team === "home" ? oppositeSide(defended) : defended;
+      return attacked === side;
+    }).length;
+  }
+
+  function chooseRole(role: RoleKey): void {
+    setState((prev) => ({ ...prev, role }));
+    setTab(tabForRole(role));
   }
 
   function timeoutLabel(team: TeamKey): string {
@@ -971,6 +1094,7 @@ export default function App() {
     const fresh = makeInitialState();
     setState(fresh);
     saveState(fresh);
+    setTab("intro");
   }
 
   function assignToGoalieSlot(): void {
@@ -1063,12 +1187,14 @@ export default function App() {
     if (editingId === id) setEditingId(null);
   }
 
+  const inMatch = phase === "match";
+  const clockBarBg = clockRunning ? "#0b7a3e" : "#b42318";
   const shellStyle: CSSProperties = {
     background: theme.bg.base,
     color: theme.text.primary,
     fontFamily: theme.font.family,
     minHeight: "100dvh",
-    paddingTop: "max(12px, env(safe-area-inset-top))",
+    paddingTop: inMatch ? 0 : "max(12px, env(safe-area-inset-top))",
     paddingRight: "max(12px, env(safe-area-inset-right))",
     paddingBottom: "max(32px, env(safe-area-inset-bottom))",
     paddingLeft: "max(12px, env(safe-area-inset-left))",
@@ -1125,6 +1251,61 @@ export default function App() {
 
   return (
     <div style={shellStyle}>
+      {inMatch && (
+        <div
+          role="status"
+          aria-live="polite"
+          aria-label={(clockRunning ? "Klockan går" : "Klockan står") + ", " + state.period + " " + formatClock(dispSec(state.clockSec))}
+          style={{
+            position: "sticky",
+            top: 0,
+            zIndex: 30,
+            marginLeft: "calc(-1 * max(12px, env(safe-area-inset-left)))",
+            marginRight: "calc(-1 * max(12px, env(safe-area-inset-right)))",
+            marginBottom: 12,
+            paddingTop: "max(10px, env(safe-area-inset-top))",
+            paddingBottom: 10,
+            paddingLeft: "max(14px, env(safe-area-inset-left))",
+            paddingRight: "max(14px, env(safe-area-inset-right))",
+            background: clockBarBg,
+            color: "#ffffff",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: 12,
+            boxSizing: "border-box",
+          }}
+        >
+          <div style={{ display: "flex", alignItems: "center", gap: 10, minWidth: 0 }}>
+            <span
+              aria-hidden="true"
+              style={{
+                width: 36,
+                height: 36,
+                borderRadius: 8,
+                border: "2px solid #ffffff",
+                display: "inline-flex",
+                alignItems: "center",
+                justifyContent: "center",
+                fontSize: 18,
+                fontWeight: 700,
+                flex: "0 0 auto",
+              }}
+            >
+              {clockRunning ? "▶" : "■"}
+            </span>
+            <span style={{ fontSize: 22, fontWeight: 800, letterSpacing: "0.01em", lineHeight: 1.1 }}>
+              {clockRunning ? "Klockan går" : "Klockan står"}
+            </span>
+          </div>
+          <div style={{ textAlign: "right", flex: "0 0 auto" }}>
+            <div style={{ fontSize: 13, fontWeight: 700, letterSpacing: "0.04em" }}>{state.period}</div>
+            <div style={{ fontSize: 28, fontWeight: 800, fontFamily: theme.font.mono, fontVariantNumeric: "tabular-nums", lineHeight: 1 }}>
+              {formatClock(dispSec(state.clockSec))}
+            </div>
+          </div>
+        </div>
+      )}
       <div style={phoneStyle}>
         {/* Top Demo Header */}
         <div
@@ -1145,36 +1326,74 @@ export default function App() {
               DEMO · Fiktiva lag · Ingen koppling till SIF
             </div>
           </div>
-          <button
-            type="button"
-            onClick={resetDemo}
-            style={{
-              minHeight: 40,
-              padding: "6px 12px",
-              borderRadius: theme.radius.md,
-              border: "1px solid " + theme.border.default,
-              background: theme.bg.subtle,
-              color: theme.text.secondary,
-              fontSize: 13,
-              fontWeight: 600,
-              cursor: "pointer",
-            }}
-          >
-            Nollställ demo
-          </button>
+          <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+            <button
+              type="button"
+              onClick={() => setTab("intro")}
+              style={{
+                minHeight: 40,
+                padding: "6px 12px",
+                borderRadius: theme.radius.md,
+                border: "1px solid " + theme.border.default,
+                background: theme.bg.subtle,
+                color: theme.text.secondary,
+                fontSize: 13,
+                fontWeight: 600,
+                cursor: "pointer",
+              }}
+            >
+              Roller
+            </button>
+            <button
+              type="button"
+              onClick={resetDemo}
+              style={{
+                minHeight: 40,
+                padding: "6px 12px",
+                borderRadius: theme.radius.md,
+                border: "1px solid " + theme.border.default,
+                background: theme.bg.subtle,
+                color: theme.text.secondary,
+                fontSize: 13,
+                fontWeight: 600,
+                cursor: "pointer",
+              }}
+            >
+              Nollställ demo
+            </button>
+          </div>
         </div>
 
+        {tab === "intro" && (
+          <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+            <div style={cardStyle}>
+              <div style={{ fontSize: 20, fontWeight: 700, marginBottom: 6 }}>Kom igång</div>
+              <div style={{ fontSize: 14, color: theme.text.secondary, lineHeight: 1.45 }}>
+                Välj din roll vid matchen. Då öppnas rätt vy. Du kan byta roll när som helst via Roller högst upp.
+              </div>
+            </div>
+            {ROLES.map((role) => (
+              <div key={role.id} style={cardStyle}>
+                <div style={{ fontSize: 17, fontWeight: 700, marginBottom: 6 }}>{role.title}</div>
+                <div style={{ fontSize: 14, lineHeight: 1.45, marginBottom: 8 }}>{role.body}</div>
+                <div style={{ fontSize: 13, color: theme.text.secondary, lineHeight: 1.4, marginBottom: 10 }}>{role.inApp}</div>
+                <button
+                  type="button"
+                  onClick={() => chooseRole(role.id)}
+                  style={{ ...btnBase, width: "100%", background: theme.fill.primary, color: theme.text.onPrimary, border: "none" }}
+                >
+                  Jag är {role.title}
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+
         {/* Navigation Tabs */}
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(5, 1fr)", gap: 4 }}>
-          {(
-            [
-              { id: "match", label: "Match" },
-              { id: "lineup", label: "Lag" },
-              { id: "log", label: "Logg (" + state.events.length + ")" },
-              { id: "speaker", label: "Speaker" },
-              { id: "music", label: "Inställn." },
-            ] as { id: TabKey; label: string }[]
-          ).map((item) => {
+        {tab !== "intro" && (
+        <>
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(" + visibleTabs(state.role).length + ", 1fr)", gap: 4 }}>
+          {visibleTabs(state.role).map((item) => {
             const active = tab === item.id;
             return (
               <button
@@ -1226,6 +1445,8 @@ export default function App() {
             );
           })}
         </div>
+        </>
+        )}
 
         {tab === "match" && phase === "prep" && (
           <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
@@ -1236,6 +1457,7 @@ export default function App() {
                 { label: "Laguppställning Borta", ok: state.awayLocked, action: "Till Lag", go: () => { setLineupTeam("away"); setTab("lineup"); } },
                 { label: "Matchinställningar (" + numPeriods + " × " + formatClock(PERIOD_LEN) + ")", ok: !!state.settingsOk, action: state.settingsOk ? "Ändra" : "Bekräfta", go: () => patchState({ settingsOk: !state.settingsOk }) },
                 { label: "Funktionärer", ok: !!state.officialsOk, action: state.officialsOk ? "Ändra" : "Bekräfta", go: () => patchState({ officialsOk: !state.officialsOk }) },
+                { label: "Hemmalaget försvarar i period 1: " + SIDE_LABELS[homeDefendsP1], ok: !!state.sidesOk, action: state.sidesOk ? "Ändra" : "Bekräfta", go: () => patchState({ sidesOk: !state.sidesOk }) },
               ]).map((it) => (
                 <div key={it.label} style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, padding: "8px 0", borderBottom: "1px solid " + theme.border.subtle }}>
                   <div>
@@ -1250,6 +1472,33 @@ export default function App() {
               <button type="button" onClick={() => setTab("music")} style={{ ...btnBase, width: "100%", marginTop: 10, fontSize: 14 }}>
                 Öppna Inställningar (klocka och musik)
               </button>
+            </div>
+
+            <div style={cardStyle}>
+              <div style={{ fontSize: 14, fontWeight: 700, marginBottom: 8 }}>Vilken sida försvarar hemmalaget i period 1?</div>
+              <div style={{ fontSize: 13, color: theme.text.secondary, marginBottom: 8 }}>
+                Lagen byter sida varje period. Förlängning räknas som en ny period, men kan ändras under matchen.
+              </div>
+              <div style={{ display: "grid", gridTemplateColumns: "1fr", gap: 8 }}>
+                {(["sekretariat", "bortre"] as SideKey[]).map((side) => {
+                  const active = homeDefendsP1 === side;
+                  return (
+                    <button
+                      key={side}
+                      type="button"
+                      onClick={() => patchState({ homeDefendsP1: side })}
+                      style={{
+                        ...btnBase,
+                        fontSize: 15,
+                        background: active ? theme.fill.primary : theme.bg.subtle,
+                        color: active ? theme.text.onPrimary : theme.text.primary,
+                      }}
+                    >
+                      {SIDE_LABELS[side]}
+                    </button>
+                  );
+                })}
+              </div>
             </div>
 
             <div style={cardStyle}>
@@ -1274,7 +1523,7 @@ export default function App() {
 
             <button
               type="button"
-              disabled={!(state.homeLocked && state.awayLocked && state.settingsOk && state.officialsOk)}
+              disabled={!(state.homeLocked && state.awayLocked && state.settingsOk && state.officialsOk && state.sidesOk)}
               onClick={startMatch}
               style={{
                 ...btnBase,
@@ -1284,7 +1533,7 @@ export default function App() {
                 background: theme.fill.primary,
                 color: theme.text.onPrimary,
                 border: "none",
-                opacity: state.homeLocked && state.awayLocked && state.settingsOk && state.officialsOk ? 1 : 0.5,
+                opacity: state.homeLocked && state.awayLocked && state.settingsOk && state.officialsOk && state.sidesOk ? 1 : 0.5,
               }}
             >
               Starta match
@@ -1302,7 +1551,7 @@ export default function App() {
                 <div style={{ fontSize: 13, fontWeight: 700, marginBottom: 4 }}>{title}</div>
                 {list.map((e) => (
                   <div key={e.id} style={{ fontSize: 13, padding: "4px 0", borderBottom: "1px solid " + theme.border.subtle }}>
-                    {e.period} {e.timeStr} · {formatSpeakerText(e)}
+                    {e.period} {e.timeStr} · {eventLabel(e)}
                   </div>
                 ))}
               </div>
@@ -1331,7 +1580,12 @@ export default function App() {
                         {periodsShown.map((p) => (
                           <td key={p} style={{ padding: 4, textAlign: "center" }}>{goalsBy(t, p)}</td>
                         ))}
-                        <td style={{ padding: 4, textAlign: "center" }}>{t === "home" ? stats.homeShots : stats.awayShots}</td>
+                        <td style={{ padding: 4, textAlign: "center" }}>
+                          {t === "home" ? stats.homeShots : stats.awayShots}
+                          <div style={{ fontSize: 11, color: theme.text.secondary }}>
+                            {periodsShown.map((p) => p + " " + stats.shotsByPeriod[p][t]).join(" · ")}
+                          </div>
+                        </td>
                       </tr>
                     ))}
                   </tbody>
@@ -1443,6 +1697,33 @@ export default function App() {
                   {clockRunning ? "Klocka går (sim. Westerstrand)" : "Klocka stoppad"}
                 </span>
               </div>
+
+              <div style={{ fontSize: 12, color: theme.text.secondary, marginBottom: 10 }}>
+                {TEAM_NAMES.home} försvarar {SIDE_LABELS[homeDefendsSide(state.period, homeDefendsP1, numPeriods, otHomeDefends)].toLowerCase()} · {TEAM_NAMES.away} försvarar {SIDE_LABELS[oppositeSide(homeDefendsSide(state.period, homeDefendsP1, numPeriods, otHomeDefends))].toLowerCase()}
+              </div>
+              {state.period === "OT" && (
+                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 6, marginBottom: 10 }}>
+                  {(["sekretariat", "bortre"] as SideKey[]).map((side) => {
+                    const active = homeDefendsSide("OT", homeDefendsP1, numPeriods, otHomeDefends) === side;
+                    return (
+                      <button
+                        key={side}
+                        type="button"
+                        onClick={() => patchState({ otHomeDefends: side })}
+                        style={{
+                          ...btnBase,
+                          minHeight: 44,
+                          fontSize: 12,
+                          background: active ? theme.fill.primary : theme.bg.subtle,
+                          color: active ? theme.text.onPrimary : theme.text.primary,
+                        }}
+                      >
+                        OT: hemma försvarar {side === "sekretariat" ? "sekretariatet" : "bortre sidan"}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
 
               <div
                 style={{
@@ -2241,7 +2522,7 @@ export default function App() {
               </div>
             )}
 
-            {!goalTeam && !penTeam && !mvTeam && (
+            {!goalTeam && !penTeam && !mvTeam && state.role !== "tidtagare" && (
               <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
                 <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
                   <button
@@ -2299,21 +2580,38 @@ export default function App() {
                   </button>
                 </div>
 
+                <div style={{ ...cardStyle, padding: 10 }}>
+                  <div style={{ fontSize: 13, fontWeight: 700, marginBottom: 6 }}>Skott mot mål på respektive sida</div>
+                  <div style={{ fontSize: 12, color: theme.text.secondary, marginBottom: 8 }}>
+                    Båsen räknar skott mot målet på sin sida. Appen översätter till lag utifrån vilken ände lagen försvarar i perioden.
+                  </div>
+                  {(["sekretariat", "bortre"] as SideKey[]).map((side) => {
+                    const attacker = attackingTeam(side, state.period, homeDefendsP1, numPeriods, otHomeDefends);
+                    const accent = attacker === "home" ? homeAccent : awayAccent;
+                    return (
+                      <div key={side} style={{ marginBottom: 8 }}>
+                        <div style={{ fontSize: 13, fontWeight: 700, borderLeft: "6px solid " + accent, paddingLeft: 8, marginBottom: 6 }}>
+                          {SIDE_LABELS[side]} · anfaller: {TEAM_NAMES[attacker]}
+                        </div>
+                        <div style={{ display: "grid", gridTemplateColumns: "1fr 72px", gap: 8 }}>
+                          <button type="button" onClick={() => addShotOnSide(side)} style={{ ...btnBase, minHeight: 52, fontSize: 14 }}>
+                            +1 skott mot målet på vår sida
+                          </button>
+                          <button type="button" onClick={() => removeShotOnSide(side)} style={{ ...btnBase, minHeight: 52, fontSize: 14 }}>
+                            −1
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                  <div style={{ fontSize: 12, color: theme.text.secondary }}>
+                    Skott {TEAM_NAMES.home} {stats.homeShots} · {TEAM_NAMES.away} {stats.awayShots}
+                    {" · "}
+                    {state.period} {stats.shotsByPeriod[state.period].home}–{stats.shotsByPeriod[state.period].away}
+                  </div>
+                </div>
+
                 <div style={{ display: "grid", gridTemplateColumns: "repeat(2, 1fr)", gap: 8 }}>
-                  <button
-                    type="button"
-                    onClick={() => addQuickEvent("shot", "home")}
-                    style={{ ...btnBase, minHeight: 56, fontSize: 14 }}
-                  >
-                    + Skott Hemma
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => addQuickEvent("shot", "away")}
-                    style={{ ...btnBase, minHeight: 56, fontSize: 14 }}
-                  >
-                    + Skott Borta
-                  </button>
                   <button
                     type="button"
                     onClick={() => requestTimeout("home")}
@@ -2347,7 +2645,7 @@ export default function App() {
                 <div style={{ ...cardStyle, display: "flex", flexDirection: "column", gap: 8 }}>
                   <div style={{ fontSize: 13, color: theme.text.secondary }}>
                     {state.events.length > 0
-                      ? "Senaste: " + formatSpeakerText(state.events[0])
+                      ? "Senaste: " + eventLabel(state.events[0])
                       : "Inga händelser ännu — tryck START och prova ett mål eller en utvisning."}
                   </div>
                   <button
@@ -2369,6 +2667,87 @@ export default function App() {
             )}
           </>
         )}
+
+        {tab === "box" && (() => {
+          const side = sideForRole(state.role ?? "boxSekretariat") ?? "sekretariat";
+          const attacker = attackingTeam(side, state.period, homeDefendsP1, numPeriods, otHomeDefends);
+          const defender = defendingTeam(side, state.period, homeDefendsP1, numPeriods, otHomeDefends);
+          const accent = attacker === "home" ? homeAccent : awayAccent;
+          const sideShots = shotsAgainstSide(side);
+          const periodShots = shotsAgainstSide(side, state.period);
+          const matchOpen = (state.phase ?? "prep") === "match";
+          return (
+            <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+              <div style={cardStyle}>
+                <div style={{ fontSize: 13, fontWeight: 700, color: theme.text.secondary }}>UTVISNINGSBÅSANSVARIG</div>
+                <div style={{ fontSize: 20, fontWeight: 700, margin: "4px 0 8px" }}>{SIDE_LABELS[side]}</div>
+                <div style={{ fontSize: 13, color: theme.text.secondary, marginBottom: 8 }}>
+                  {state.period} · {TEAM_NAMES[defender]} försvarar målet på vår sida.
+                </div>
+                <div
+                  style={{
+                    padding: 12,
+                    borderRadius: theme.radius.lg,
+                    borderLeft: "8px solid " + accent,
+                    background: theme.bg.subtle,
+                    marginBottom: 10,
+                  }}
+                >
+                  <div style={{ fontSize: 12, color: theme.text.secondary }}>Anfaller vårt mål just nu</div>
+                  <div style={{ fontSize: 22, fontWeight: 700, color: accent }}>{TEAM_NAMES[attacker]}</div>
+                </div>
+                {!matchOpen && (
+                  <div style={{ fontSize: 13, color: theme.text.secondary, marginBottom: 8 }}>
+                    Skotträkningen öppnar när matchen har startats.
+                  </div>
+                )}
+                <button
+                  type="button"
+                  disabled={!matchOpen}
+                  onClick={() => addShotOnSide(side)}
+                  style={{ ...btnBase, width: "100%", minHeight: 72, fontSize: 18, fontWeight: 700, marginBottom: 8, opacity: matchOpen ? 1 : 0.5 }}
+                >
+                  +1 skott mot målet på vår sida
+                </button>
+                <button
+                  type="button"
+                  disabled={!matchOpen}
+                  onClick={() => removeShotOnSide(side)}
+                  style={{ ...btnBase, width: "100%", minHeight: 52, fontSize: 15, opacity: matchOpen ? 1 : 0.5 }}
+                >
+                  −1 skott
+                </button>
+                <div style={{ fontSize: 13, color: theme.text.secondary, marginTop: 10 }}>
+                  Skott mot vårt mål: {periodShots} i {state.period} · {sideShots} totalt
+                </div>
+                <div style={{ fontSize: 12, color: theme.text.secondary, marginTop: 6 }}>
+                  Ett registrerat mål räknas redan som ett skott mot vårt mål.
+                </div>
+                <div style={{ fontSize: 13, marginTop: 6 }}>
+                  Översatt: {TEAM_NAMES.home} {stats.homeShots} · {TEAM_NAMES.away} {stats.awayShots}
+                </div>
+              </div>
+
+              <div style={cardStyle}>
+                <div style={{ fontSize: 13, fontWeight: 700, color: theme.text.secondary, marginBottom: 8 }}>
+                  PÅGÅENDE UTVISNINGAR
+                </div>
+                {state.activePenalties.length === 0 ? (
+                  <div style={{ fontSize: 14, color: theme.text.secondary }}>Inga pågående utvisningar.</div>
+                ) : (
+                  state.activePenalties.map((pen) => (
+                    <div key={pen.id} style={{ display: "flex", justifyContent: "space-between", gap: 8, padding: "8px 0", borderBottom: "1px solid " + theme.border.subtle }}>
+                      <div style={{ fontSize: 14, fontWeight: 600 }}>
+                        {TEAM_NAMES[pen.team]} #{pen.playerNo === 0 ? "Lag" : pen.playerNo} · {pen.offence}
+                      </div>
+                      <div style={{ fontFamily: theme.font.mono, fontWeight: 700 }}>{formatClock(pen.remainingSec)}</div>
+                    </div>
+                  ))
+                )}
+              </div>
+            </div>
+          );
+        })()}
 
         {/* LINEUP TAB */}
         {tab === "lineup" && (
@@ -2559,7 +2938,7 @@ export default function App() {
                         }}
                       >
                         <div style={{ fontSize: 13, fontWeight: 700, fontFamily: theme.font.mono }}>
-                          {ev.period} · {ev.timeStr} · {TEAM_NAMES[ev.team]}
+                          {ev.period} · {ev.timeStr} · {TEAM_NAMES[ev.type === "shot" ? resolvedShotTeam(ev) : ev.team]}
                         </div>
                         <span
                           style={{
@@ -2575,7 +2954,7 @@ export default function App() {
                       {!isEditing ? (
                         <>
                           <div style={{ fontSize: 15, fontWeight: 600, marginBottom: 8 }}>
-                            {formatSpeakerText(ev)}
+                            {eventLabel(ev)}
                           </div>
                           {ev.type === "goal" && (
                             <div style={{ fontSize: 12, color: theme.text.secondary, marginBottom: 8 }}>
@@ -2804,7 +3183,28 @@ export default function App() {
                   </div>
                 </div>
               ))}
-              <div style={{ fontSize: 12, color: theme.text.secondary }}>Räknar upp eller ner ställs in längst ned på sidan.</div>
+              <div style={{ fontSize: 12, color: theme.text.secondary, marginBottom: 10 }}>Räknar upp eller ner ställs in längst ned på sidan.</div>
+              <div style={{ fontSize: 13, fontWeight: 700, marginBottom: 6 }}>Hemmalaget försvarar i period 1</div>
+              <div style={{ display: "grid", gridTemplateColumns: "1fr", gap: 8 }}>
+                {(["sekretariat", "bortre"] as SideKey[]).map((side) => {
+                  const active = homeDefendsP1 === side;
+                  return (
+                    <button
+                      key={side}
+                      type="button"
+                      onClick={() => patchState({ homeDefendsP1: side })}
+                      style={{
+                        ...btnBase,
+                        fontSize: 14,
+                        background: active ? theme.fill.primary : theme.bg.subtle,
+                        color: active ? theme.text.onPrimary : theme.text.primary,
+                      }}
+                    >
+                      {SIDE_LABELS[side]}
+                    </button>
+                  );
+                })}
+              </div>
             </div>
             <div style={{ fontSize: 18, fontWeight: 700 }}>Musik</div>
             <div style={cardStyle}>
