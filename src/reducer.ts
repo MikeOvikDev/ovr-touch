@@ -1,10 +1,15 @@
 import { DEFAULT_MUSIC, DEFAULT_PAUSE, PAUSE_TRACK_SEC, makeInitialState } from "./demoData";
 import {
   adjustPenaltiesForClockDelta,
+  applyElapsedClock,
+  applyPowerPlayGoal,
   clockAfterOtLenChange,
   clockAfterPeriodChange,
   clockAfterPeriodLenChange,
+  enqueuePenalty,
+  hockeyRulesFromState,
   periodLengthsFromState,
+  releasePenalty,
   tickMatchClock,
   type ActivePenalty,
   type MatchEvent,
@@ -40,15 +45,19 @@ export type MatchAction =
   | { type: "go_to_end"; event: MatchEvent }
   | { type: "sign"; signedAt: string; event: MatchEvent }
   | { type: "clock_tick" }
+  | { type: "clock_elapsed"; elapsedSec: number }
+  | { type: "clock_set_remaining"; remainingSec: number }
   | { type: "change_period"; period: PeriodKey }
   | { type: "commit_clock"; toSec: number; event: MatchEvent }
   | { type: "confirm_goal"; event: MatchEvent; lastSyncText: string }
   | { type: "confirm_penalty"; event: MatchEvent; penalty: ActivePenalty; lastSyncText: string }
+  | { type: "set_ot_skaters"; otSkaters: 3 | 4 }
+  | { type: "set_clock_input"; clockInput: "simulated" | "manual" }
   | { type: "add_shot"; event: MatchEvent; lastSyncText: string }
   | { type: "remove_shot"; side: SideKey }
   | { type: "timeout"; event: MatchEvent; lastSyncText: string }
   | { type: "change_goalie"; event: MatchEvent; lastSyncText: string }
-  | { type: "undo_last" }
+  | { type: "undo_last"; correction?: MatchEvent }
   | { type: "clear_penalty"; penId: string }
   | { type: "sync_blocked"; lastSyncText: string }
   | { type: "sync_demo"; lastSyncText: string }
@@ -65,7 +74,8 @@ export type MatchAction =
       assist2Text: string;
       offence: string;
     }
-  | { type: "delete_event"; id: string }
+  | { type: "delete_event"; id: string; correction?: MatchEvent }
+  | { type: "correct_clock"; targetId: string; event: MatchEvent }
   | { type: "set_clock_mode"; mode: "down" | "up" }
   | { type: "append_event"; event: MatchEvent };
 
@@ -73,9 +83,41 @@ function withVersion(state: DemoState): DemoState {
   return state.schemaversion === SCHEMA_VERSION ? state : { ...state, schemaversion: SCHEMA_VERSION };
 }
 
+function stampClock(state: DemoState, event: MatchEvent): MatchEvent {
+  if (state.clockInput === "manual") {
+    return { ...event, clockSource: "manuell" };
+  }
+  if (event.clockSource) return event;
+  return { ...event, clockSource: "simulerad" };
+}
+
+function clockCorrectionRestoresTime(event: MatchEvent): boolean {
+  if (event.type !== "clock") return false;
+  if (event.clockKind === "adjust" || event.clockKind === "correct") return true;
+  return event.clockKind === undefined && event.fromSec !== undefined;
+}
+
+function applyClockCorrection(state: DemoState, target: MatchEvent, correction: MatchEvent): DemoState {
+  const restore = clockCorrectionRestoresTime(target);
+  return {
+    ...state,
+    clockSec: restore ? (target.fromSec ?? state.clockSec) : state.clockSec,
+    activePenalties: restore ? (target.penSnapshot ?? state.activePenalties) : state.activePenalties,
+    events: prepend(state, {
+      ...correction,
+      type: "clock",
+      clockKind: "correct",
+      correctsEventId: target.id,
+      fromSec: correction.fromSec ?? state.clockSec,
+      toSec: correction.toSec ?? (restore ? (target.fromSec ?? state.clockSec) : state.clockSec),
+    }),
+  };
+}
+
 function prepend(state: DemoState, event: MatchEvent): MatchEvent[] {
-  const upcasted = upcastEvent(event);
-  const next = upcasted.ok ? upcasted.value : event;
+  const stamped = stampClock(state, event);
+  const upcasted = upcastEvent(stamped);
+  const next = upcasted.ok ? upcasted.value : stamped;
   return [{ ...next, schemaversion: SCHEMA_VERSION }, ...state.events];
 }
 
@@ -195,9 +237,31 @@ export function matchReducer(state: DemoState, action: MatchAction): DemoState {
     case "sign":
       return { ...state, signedAt: action.signedAt, events: prepend(state, action.event) };
     case "clock_tick": {
-      const ticked = tickMatchClock(state.clockSec, state.activePenalties);
+      const ticked = tickMatchClock(state.clockSec, state.activePenalties, hockeyRulesFromState(state));
       if (ticked.clockSec === state.clockSec) return state;
       return { ...state, clockSec: ticked.clockSec, activePenalties: ticked.activePenalties };
+    }
+    case "clock_elapsed": {
+      const next = applyElapsedClock(
+        state.clockSec,
+        state.activePenalties,
+        action.elapsedSec,
+        hockeyRulesFromState(state)
+      );
+      if (next.clockSec === state.clockSec && next.activePenalties === state.activePenalties) return state;
+      return { ...state, clockSec: next.clockSec, activePenalties: next.activePenalties };
+    }
+    case "clock_set_remaining": {
+      const lengths = periodLengthsFromState(state);
+      const maxSec = state.period === "OT" ? lengths.otLen : lengths.periodLen;
+      const to = Math.max(0, Math.min(maxSec, Math.floor(action.remainingSec)));
+      if (to === state.clockSec) return state;
+      const delta = state.clockSec - to;
+      return {
+        ...state,
+        clockSec: to,
+        activePenalties: adjustPenaltiesForClockDelta(state.activePenalties, delta, hockeyRulesFromState(state)),
+      };
     }
     case "change_period":
       return {
@@ -214,19 +278,34 @@ export function matchReducer(state: DemoState, action: MatchAction): DemoState {
       return {
         ...state,
         clockSec: to,
-        activePenalties: adjustPenaltiesForClockDelta(state.activePenalties, delta),
+        activePenalties: adjustPenaltiesForClockDelta(state.activePenalties, delta, hockeyRulesFromState(state)),
         events: prepend(state, action.event),
       };
     }
-    case "confirm_goal":
-      return { ...state, events: prepend(state, action.event), lastSyncText: action.lastSyncText };
+    case "confirm_goal": {
+      const rules = hockeyRulesFromState(state);
+      const event = {
+        ...action.event,
+        penSnapshot: action.event.penSnapshot ?? state.activePenalties,
+      };
+      return {
+        ...state,
+        events: prepend(state, event),
+        activePenalties: applyPowerPlayGoal(state.activePenalties, action.event.team, state.period, rules),
+        lastSyncText: action.lastSyncText,
+      };
+    }
     case "confirm_penalty":
       return {
         ...state,
         events: prepend(state, action.event),
-        activePenalties: [...state.activePenalties, action.penalty],
+        activePenalties: enqueuePenalty(state.activePenalties, action.penalty, hockeyRulesFromState(state)),
         lastSyncText: action.lastSyncText,
       };
+    case "set_ot_skaters":
+      return { ...state, otSkaters: action.otSkaters };
+    case "set_clock_input":
+      return { ...state, clockInput: action.clockInput };
     case "add_shot":
       return { ...state, events: prepend(state, action.event), lastSyncText: action.lastSyncText };
     case "remove_shot": {
@@ -264,21 +343,31 @@ export function matchReducer(state: DemoState, action: MatchAction): DemoState {
         };
       }
       if (latest.type === "clock") {
+        if (!action.correction) return state;
+        return applyClockCorrection(state, latest, action.correction);
+      }
+      if (latest.type === "goal" && latest.penSnapshot) {
         return {
           ...state,
           events: state.events.slice(1),
-          clockSec: latest.fromSec ?? state.clockSec,
-          activePenalties: latest.penSnapshot ?? state.activePenalties,
+          activePenalties: latest.penSnapshot,
         };
       }
       return {
         ...state,
         events: state.events.slice(1),
-        activePenalties: state.activePenalties.filter((p) => p.eventId !== latest.id),
+        activePenalties: releasePenalty(
+          state.activePenalties,
+          state.activePenalties.find((p) => p.eventId === latest.id)?.id ?? "",
+          hockeyRulesFromState(state)
+        ),
       };
     }
     case "clear_penalty":
-      return { ...state, activePenalties: state.activePenalties.filter((p) => p.id !== action.penId) };
+      return {
+        ...state,
+        activePenalties: releasePenalty(state.activePenalties, action.penId, hockeyRulesFromState(state)),
+      };
     case "sync_blocked":
       return { ...state, lastSyncText: action.lastSyncText };
     case "sync_demo":
@@ -343,12 +432,30 @@ export function matchReducer(state: DemoState, action: MatchAction): DemoState {
         }),
       };
     }
+    case "correct_clock": {
+      if (state.signedAt) return state;
+      const target = state.events.find((e) => e.id === action.targetId);
+      if (!target || target.type !== "clock") return state;
+      return applyClockCorrection(state, target, action.event);
+    }
     case "delete_event": {
       if (state.signedAt) return state;
+      const target = state.events.find((e) => e.id === action.id);
+      if (target?.type === "clock") {
+        if (!action.correction) return state;
+        return applyClockCorrection(state, target, action.correction);
+      }
+      let penalties = state.activePenalties;
+      if (target?.type === "goal" && target.penSnapshot) {
+        penalties = target.penSnapshot;
+      } else {
+        const pen = penalties.find((p) => p.eventId === action.id);
+        if (pen) penalties = releasePenalty(penalties, pen.id, hockeyRulesFromState(state));
+      }
       return {
         ...state,
         events: state.events.filter((e) => e.id !== action.id),
-        activePenalties: state.activePenalties.filter((p) => p.eventId !== action.id),
+        activePenalties: penalties,
       };
     }
     case "set_clock_mode":

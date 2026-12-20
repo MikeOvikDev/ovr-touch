@@ -2,13 +2,15 @@ import type { ActivePenalty, MatchEvent, PeriodKey, SideKey, TeamKey } from "./m
 import type { DemoState, LineupSlots, MusicState, PauseState } from "./types";
 
 /** Aktuell schemaversion för matchläge och händelser. */
-export const SCHEMA_VERSION = 1;
+export const SCHEMA_VERSION = 2;
 
 const EVENT_TYPES = new Set(["goal", "penalty", "shot", "timeout", "goalie", "clock", "pause"]);
 const PERIODS = new Set(["P1", "P2", "P3", "OT"]);
 const TEAMS = new Set(["home", "away"]);
 const SIDES = new Set(["sekretariat", "bortre"]);
 const ROLES = new Set(["tidtagare", "ovr", "speaker", "boxSekretariat", "boxBortre"]);
+const CLOCK_KINDS = new Set(["start", "stop", "tick", "adjust", "signal_lost", "signal_restored", "correct"]);
+const CLOCK_SOURCES = new Set(["manuell", "simulerad"]);
 
 export interface QuarantineItem {
   path: string;
@@ -72,7 +74,7 @@ function validateEvent(event: MatchEvent): string | null {
   return null;
 }
 
-function upcastPenalty(raw: unknown, path: string): UpcastResult<ActivePenalty> {
+function upcastPenalty(raw: unknown, path: string, version: number): UpcastResult<ActivePenalty> {
   if (!isRecord(raw)) return fail("Utvisningen är inte ett objekt", raw, path);
   const team = asTeam(raw.team);
   if (!team) return fail("Utvisningen saknar giltigt lag", raw, path + ".team");
@@ -84,19 +86,31 @@ function upcastPenalty(raw: unknown, path: string): UpcastResult<ActivePenalty> 
   }
   if (typeof raw.countsShorthanded !== "boolean") return fail("Utvisningen saknar countsShorthanded", raw, path);
   if (typeof raw.offence !== "string" || raw.offence === "") return fail("Utvisningen saknar förseelse", raw, path);
-  return {
-    ok: true,
-    value: {
-      id: raw.id,
-      eventId: raw.eventId,
-      team,
-      playerNo: raw.playerNo,
-      minutes: raw.minutes,
-      offence: raw.offence,
-      remainingSec: raw.remainingSec,
-      countsShorthanded: raw.countsShorthanded,
-    },
+
+  const penalty: ActivePenalty = {
+    id: raw.id,
+    eventId: raw.eventId,
+    team,
+    playerNo: raw.playerNo,
+    minutes: raw.minutes,
+    offence: raw.offence,
+    remainingSec: raw.remainingSec,
+    countsShorthanded: raw.countsShorthanded,
   };
+
+  if (version >= 2) {
+    if (typeof raw.serving !== "boolean") return fail("Utvisningen saknar serving", raw, path + ".serving");
+    penalty.serving = raw.serving;
+  } else if (raw.serving !== undefined) {
+    if (typeof raw.serving !== "boolean") return fail("Utvisningen har ogiltig serving", raw, path + ".serving");
+    penalty.serving = raw.serving;
+  }
+
+  if (raw.assessedSeq !== undefined) {
+    if (!isFiniteNumber(raw.assessedSeq)) return fail("Utvisningen har ogiltig assessedSeq", raw, path + ".assessedSeq");
+    penalty.assessedSeq = raw.assessedSeq;
+  }
+  return { ok: true, value: penalty };
 }
 
 /**
@@ -156,6 +170,7 @@ export function upcastEvent(raw: unknown, path = "event"): UpcastResult<MatchEve
   if (typeof raw.toSec === "number") event.toSec = raw.toSec;
   if (typeof raw.prevGoalie === "number") event.prevGoalie = raw.prevGoalie;
   if (typeof raw.note === "string") event.note = raw.note;
+  if (typeof raw.correctsEventId === "string") event.correctsEventId = raw.correctsEventId;
   if (raw.side !== undefined) {
     const side = asSide(raw.side);
     if (!side) return fail("Händelsen har ogiltig sida", raw, path + ".side");
@@ -165,11 +180,23 @@ export function upcastEvent(raw: unknown, path = "event"): UpcastResult<MatchEve
     if (!Array.isArray(raw.penSnapshot)) return fail("penSnapshot är inte en lista", raw, path + ".penSnapshot");
     const snapshot: ActivePenalty[] = [];
     for (let i = 0; i < raw.penSnapshot.length; i++) {
-      const penalty = upcastPenalty(raw.penSnapshot[i], path + ".penSnapshot[" + i + "]");
+      const penalty = upcastPenalty(raw.penSnapshot[i], path + ".penSnapshot[" + i + "]", version.value);
       if (!penalty.ok) return penalty;
       snapshot.push(penalty.value);
     }
     event.penSnapshot = snapshot;
+  }
+  if (raw.clockSource !== undefined) {
+    if (typeof raw.clockSource !== "string" || !CLOCK_SOURCES.has(raw.clockSource)) {
+      return fail("Händelsen har ogiltig klockkälla", raw, path + ".clockSource");
+    }
+    event.clockSource = raw.clockSource as MatchEvent["clockSource"];
+  }
+  if (raw.clockKind !== undefined) {
+    if (typeof raw.clockKind !== "string" || !CLOCK_KINDS.has(raw.clockKind)) {
+      return fail("Händelsen har ogiltig klocktyp", raw, path + ".clockKind");
+    }
+    event.clockKind = raw.clockKind as MatchEvent["clockKind"];
   }
 
   const invalid = validateEvent(event);
@@ -267,7 +294,38 @@ function validateState(state: DemoState): string | null {
 }
 
 /**
- * Läser sparat matchläge. Äldre demo-state utan schemaversion får version 1.
+ * Explicit migrering från schemaversion 0 eller 1 till 2.
+ * Version 1 saknade köflagga, övertidsnumerär och klockkälla.
+ * De fälten fanns inte i v1 och sätts bara här, inte tyst i läsningen av v2.
+ */
+export function migrateStateToV2(state: DemoState, sourceVersion: number): UpcastResult<DemoState> {
+  if (sourceVersion >= 2) return { ok: true, value: { ...state, schemaversion: SCHEMA_VERSION } };
+  const penalties: ActivePenalty[] = [];
+  for (let i = 0; i < state.activePenalties.length; i++) {
+    const penalty = state.activePenalties[i];
+    if (!penalty) return fail("Utvisningen saknas", state, "activePenalties[" + i + "]");
+    if (penalty.serving === undefined) {
+      penalties.push({ ...penalty, serving: true });
+    } else if (typeof penalty.serving !== "boolean") {
+      return fail("Utvisningen har ogiltig serving", penalty, "activePenalties[" + i + "].serving");
+    } else {
+      penalties.push({ ...penalty });
+    }
+  }
+  return {
+    ok: true,
+    value: {
+      ...state,
+      schemaversion: SCHEMA_VERSION,
+      activePenalties: penalties,
+      otSkaters: state.otSkaters ?? 3,
+      clockInput: state.clockInput ?? "simulated",
+    },
+  };
+}
+
+/**
+ * Läser sparat matchläge. Version 0 och 1 migreras till version 2 först när läsningen lyckats.
  * Saknade kärnfält och trasiga händelser avvisas och läggs i karantänlistan.
  */
 export function upcastState(raw: unknown): UpcastResult<DemoState> {
@@ -285,7 +343,7 @@ export function upcastState(raw: unknown): UpcastResult<DemoState> {
   const penalties: ActivePenalty[] = [];
   const quarantine: QuarantineItem[] = [];
   for (let i = 0; i < raw.activePenalties.length; i++) {
-    const penalty = upcastPenalty(raw.activePenalties[i], "activePenalties[" + i + "]");
+    const penalty = upcastPenalty(raw.activePenalties[i], "activePenalties[" + i + "]", version.value);
     if (!penalty.ok) quarantine.push(...penalty.quarantine);
     else penalties.push(penalty.value);
   }
@@ -307,7 +365,7 @@ export function upcastState(raw: unknown): UpcastResult<DemoState> {
   if (typeof raw.lastSyncText !== "string") return fail("Matchläget saknar lastSyncText", raw, "lastSyncText");
 
   const state: DemoState = {
-    schemaversion: SCHEMA_VERSION,
+    schemaversion: version.value,
     period,
     clockSec: raw.clockSec,
     homeLineup: homeLineup.value,
@@ -322,12 +380,16 @@ export function upcastState(raw: unknown): UpcastResult<DemoState> {
     lastSyncText: raw.lastSyncText,
   };
 
-  if (raw.clockMode === undefined) state.clockMode = "down";
-  else if (raw.clockMode === "down" || raw.clockMode === "up") state.clockMode = raw.clockMode;
+  if (raw.clockMode === undefined) {
+    if (version.value >= 2) return fail("Matchläget saknar klockläge", raw, "clockMode");
+    state.clockMode = "down";
+  } else if (raw.clockMode === "down" || raw.clockMode === "up") state.clockMode = raw.clockMode;
   else return fail("Matchläget har ogiltigt klockläge", raw, "clockMode");
 
-  if (raw.homeDefendsP1 === undefined) state.homeDefendsP1 = "sekretariat";
-  else {
+  if (raw.homeDefendsP1 === undefined) {
+    if (version.value >= 2) return fail("Matchläget saknar försvarssida", raw, "homeDefendsP1");
+    state.homeDefendsP1 = "sekretariat";
+  } else {
     const side = asSide(raw.homeDefendsP1);
     if (!side) return fail("Matchläget har ogiltig försvarssida", raw, "homeDefendsP1");
     state.homeDefendsP1 = side;
@@ -340,8 +402,10 @@ export function upcastState(raw: unknown): UpcastResult<DemoState> {
     state.otHomeDefends = side;
   }
 
-  if (raw.sidesOk === undefined) state.sidesOk = false;
-  else if (typeof raw.sidesOk === "boolean") state.sidesOk = raw.sidesOk;
+  if (raw.sidesOk === undefined) {
+    if (version.value >= 2) return fail("Matchläget saknar sidbekräftelse", raw, "sidesOk");
+    state.sidesOk = false;
+  } else if (typeof raw.sidesOk === "boolean") state.sidesOk = raw.sidesOk;
   else return fail("Matchläget har ogiltig sidbekräftelse", raw, "sidesOk");
 
   if (raw.role === undefined || raw.role === null) state.role = null;
@@ -385,7 +449,50 @@ export function upcastState(raw: unknown): UpcastResult<DemoState> {
   }
   if (typeof raw.signedAt === "string") state.signedAt = raw.signedAt;
 
+  if (version.value >= 2) {
+    if (raw.otSkaters !== 3 && raw.otSkaters !== 4) return fail("Matchläget saknar giltig övertidsnumerär", raw, "otSkaters");
+    state.otSkaters = raw.otSkaters;
+    if (raw.clockInput !== "simulated" && raw.clockInput !== "manual") {
+      return fail("Matchläget saknar giltig klockkälla", raw, "clockInput");
+    }
+    state.clockInput = raw.clockInput;
+  } else {
+    if (raw.otSkaters !== undefined) {
+      if (raw.otSkaters !== 3 && raw.otSkaters !== 4) return fail("Ogiltig övertidsnumerär", raw, "otSkaters");
+      state.otSkaters = raw.otSkaters;
+    }
+    if (raw.clockInput !== undefined) {
+      if (raw.clockInput !== "simulated" && raw.clockInput !== "manual") {
+        return fail("Ogiltig klockkälla", raw, "clockInput");
+      }
+      state.clockInput = raw.clockInput;
+    }
+  }
+
+  if (raw.hockeyRules !== undefined) {
+    if (!isRecord(raw.hockeyRules)) return fail("Ogiltiga hockeyregler", raw, "hockeyRules");
+    const rules = raw.hockeyRules;
+    if (rules.otSkaters !== undefined && rules.otSkaters !== 3 && rules.otSkaters !== 4) {
+      return fail("Ogiltig övertidsnumerär i regler", raw, "hockeyRules.otSkaters");
+    }
+    if (rules.clockTickLogIntervalSec !== undefined && !isFiniteNumber(rules.clockTickLogIntervalSec)) {
+      return fail("Ogiltigt tickintervall", raw, "hockeyRules.clockTickLogIntervalSec");
+    }
+    if (rules.maxServingPerTeam !== undefined && !isFiniteNumber(rules.maxServingPerTeam)) {
+      return fail("Ogiltigt antal samtidiga utvisningar", raw, "hockeyRules.maxServingPerTeam");
+    }
+    if (rules.ppGoalCancelsMinor !== undefined && typeof rules.ppGoalCancelsMinor !== "boolean") {
+      return fail("Ogiltig regel för powerplaymål", raw, "hockeyRules.ppGoalCancelsMinor");
+    }
+    state.hockeyRules = {
+      otSkaters: rules.otSkaters === 4 ? 4 : rules.otSkaters === 3 ? 3 : undefined,
+      clockTickLogIntervalSec: typeof rules.clockTickLogIntervalSec === "number" ? rules.clockTickLogIntervalSec : undefined,
+      maxServingPerTeam: typeof rules.maxServingPerTeam === "number" ? rules.maxServingPerTeam : undefined,
+      ppGoalCancelsMinor: typeof rules.ppGoalCancelsMinor === "boolean" ? rules.ppGoalCancelsMinor : undefined,
+    };
+  }
+
   const invalid = validateState(state);
   if (invalid) return fail(invalid, raw, "state");
-  return { ok: true, value: state };
+  return migrateStateToV2(state, version.value);
 }

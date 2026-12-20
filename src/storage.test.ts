@@ -50,6 +50,15 @@ describe("lagring", () => {
     expect(window.localStorage.getItem(QUARANTINE_KEY)).toBe(raw);
   });
 
+  it("skriver inte över originalet när version 2 saknar ett krävt fält", () => {
+    const raw = JSON.stringify({ ...makeInitialState(), otSkaters: undefined });
+    window.localStorage.setItem(STORAGE_KEY, raw);
+    const loaded = loadMatch();
+    expect(loaded.persist).toBe(false);
+    expect(window.localStorage.getItem(STORAGE_KEY)).toBe(raw);
+    expect(window.localStorage.getItem(QUARANTINE_KEY)).toBe(raw);
+  });
+
   it("sparar bara när inläsningen lyckats", () => {
     const fresh = makeInitialState();
     saveState(fresh);

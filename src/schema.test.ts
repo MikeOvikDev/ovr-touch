@@ -136,6 +136,92 @@ describe("uppcaster", () => {
       timeStr: "01:00",
       schemaversion: SCHEMA_VERSION,
     });
+    expect(loaded.value.otSkaters).toBe(3);
+    expect(loaded.value.clockInput).toBe("simulated");
+  });
+
+  it("migrerar schemaversion 1 till 2 med uttryckliga v2-fält", () => {
+    const fallback = makeInitialState();
+    const loaded = upcastState({
+      schemaversion: 1,
+      period: "P1",
+      clockSec: 1100,
+      homeLineup: fallback.homeLineup,
+      awayLineup: fallback.awayLineup,
+      homeLocked: true,
+      awayLocked: true,
+      homeGoalie: 1,
+      awayGoalie: 35,
+      events: [],
+      activePenalties: [
+        {
+          id: "pen_old",
+          eventId: "ev_old",
+          team: "home",
+          playerNo: 4,
+          minutes: 2,
+          offence: "Hakning",
+          remainingSec: 80,
+          countsShorthanded: true,
+        },
+      ],
+      offlineSim: false,
+      lastSyncText: "Ej skickad ännu (demo)",
+    });
+    expect(loaded.ok).toBe(true);
+    if (!loaded.ok) return;
+    expect(loaded.value.schemaversion).toBe(SCHEMA_VERSION);
+    expect(loaded.value.activePenalties[0]?.serving).toBe(true);
+    expect(loaded.value.otSkaters).toBe(3);
+    expect(loaded.value.clockInput).toBe("simulated");
+  });
+
+  it("avvisar version 2 som saknar serving, övertidsnumerär eller klockkälla", () => {
+    const base = makeInitialState();
+    expect(upcastState({ ...base, otSkaters: undefined }).ok).toBe(false);
+    expect(upcastState({ ...base, clockInput: undefined }).ok).toBe(false);
+    expect(
+      upcastState({
+        ...base,
+        activePenalties: [
+          {
+            id: "pen_v2",
+            eventId: "ev_v2",
+            team: "home",
+            playerNo: 4,
+            minutes: 2,
+            offence: "Hakning",
+            remainingSec: 80,
+            countsShorthanded: true,
+          },
+        ],
+      }).ok
+    ).toBe(false);
+  });
+
+  it("avvisar ogiltig serving och ogiltig klockkälla i stället för att fylla i dem", () => {
+    const base = makeInitialState();
+    expect(upcastState({ ...base, clockInput: "tavla" }).ok).toBe(false);
+    expect(upcastState({ ...base, otSkaters: 5 }).ok).toBe(false);
+    expect(
+      upcastState({
+        ...base,
+        schemaversion: 1,
+        activePenalties: [
+          {
+            id: "pen_bad",
+            eventId: "ev_bad",
+            team: "away",
+            playerNo: 8,
+            minutes: 2,
+            offence: "Hakning",
+            remainingSec: 40,
+            countsShorthanded: true,
+            serving: "ja",
+          },
+        ],
+      }).ok
+    ).toBe(false);
   });
 
   it("avvisar matchläge med ogiltig klocka i stället för att använda fallback", () => {

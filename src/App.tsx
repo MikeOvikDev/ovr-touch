@@ -1,4 +1,5 @@
 import { ClockBar } from "./components/ClockBar";
+import { ClockSourceCard } from "./components/ClockSourceCard";
 import { DemoHeader } from "./components/DemoHeader";
 import { SyncBar } from "./components/SyncBar";
 import { TabNav } from "./components/TabNav";
@@ -47,6 +48,7 @@ function AppShell() {
         <LogView />
         <SettingsView />
         <SpeakerView />
+        <ClockSourceCard />
         <ClockModeCard />
         <SyncBar />
       </div>

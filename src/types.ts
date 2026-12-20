@@ -1,4 +1,5 @@
 import type { ActivePenalty, MatchEvent, PeriodKey, RoleKey, SideKey } from "./matchLogic";
+import type { HockeyRulesConfig } from "./rulesConfig";
 
 export type TabKey = "intro" | "match" | "lineup" | "log" | "speaker" | "music" | "box";
 export type Position = "MV" | "VB" | "HB" | "C" | "VF" | "HF";
@@ -61,4 +62,8 @@ export interface DemoState {
   homeDefendsP1?: SideKey;
   sidesOk?: boolean;
   otHomeDefends?: SideKey | null;
+  otSkaters?: 3 | 4;
+  hockeyRules?: Partial<HockeyRulesConfig>;
+  /** `manual` när klocksignal saknas. */
+  clockInput?: "simulated" | "manual";
 }

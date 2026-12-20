@@ -18,7 +18,8 @@ import { PenaltyWizard } from "../components/PenaltyWizard";
 import { useMatchUi } from "../state/MatchUiContext";
 
 export function MatchView() {
-  const { theme, state, tab, setTab, clockRunning, setClockRunning, music, pause, pauseText, setPauseText, clockMode, numPeriods, phase, homeDefendsP1, otHomeDefends, elapsedTimeStr, dispSec, setPause, startPause, endPause, adjustPause, patchState, goToEnd, mvTeam, setMvTeam, toConfirm, goalTeam, penTeam, openAdjust, handleClockTap, stats, changePeriod, adjustClock, openGoalWizard, openPenaltyWizard, addShotOnSide, removeShotOnSide, eventLabel, timeoutsUsed, timeoutLabel, requestTimeout, undoLastEvent, clearPenaltyEarly, goalieLabel, cardStyle, btnBase, homeAccent, awayAccent } = useMatchUi();
+  const { theme, state, tab, setTab, clockRunning, setClockRunning, music, pause, pauseText, setPauseText, clockMode, numPeriods, phase, homeDefendsP1, otHomeDefends, elapsedTimeStr, dispSec, setPause, startPause, endPause, adjustPause, patchState, goToEnd, mvTeam, setMvTeam, toConfirm, goalTeam, penTeam, openAdjust, handleClockTap, stats, changePeriod, adjustClock, openGoalWizard, openPenaltyWizard, addShotOnSide, removeShotOnSide, eventLabel, timeoutsUsed, timeoutLabel, requestTimeout, undoLastEvent, clearPenaltyEarly, goalieLabel, cardStyle, btnBase, homeAccent, awayAccent, displayClockSec, manualClock } = useMatchUi();
+  const shownClockSec = clockRunning ? displayClockSec : state.clockSec;
   return (
     <>
         {/* MATCH TAB */}
@@ -67,7 +68,11 @@ export function MatchView() {
                     color: clockRunning ? theme.text.success : theme.text.secondary,
                   }}
                 >
-                  {clockRunning ? "Klocka går (sim. Westerstrand)" : "Klocka stoppad"}
+                  {manualClock
+                    ? "Klocksignal saknas – manuell tid"
+                    : clockRunning
+                      ? "Klocka går (sim. tavla)"
+                      : "Klocka stoppad"}
                 </span>
               </div>
 
@@ -182,10 +187,10 @@ export function MatchView() {
                     textAlign: "center",
                   }}
                 >
-                  {formatClock(dispSec(state.clockSec))}
+                  {formatClock(dispSec(shownClockSec))}
                 </div>
                 <div style={{ fontSize: 12, color: theme.text.secondary }}>
-                  {clockMode === "down" ? "Räknar ner" : "Räknar upp"} · speltid {elapsedTimeStr(state.period, state.clockSec)}
+                  {clockMode === "down" ? "Räknar ner" : "Räknar upp"} · speltid {elapsedTimeStr(state.period, shownClockSec)}
                 </div>
 
                 <div style={{ display: "grid", gridTemplateColumns: "64px 1fr 64px", gap: 8, width: "100%" }}>
@@ -254,6 +259,7 @@ export function MatchView() {
                       >
                         <span>
                           {pen.team === "home" ? "H" : "B"} #{pen.playerNo === 0 ? "Lag" : pen.playerNo} · {pen.offence}
+                          {pen.serving === false ? " · kö" : ""}
                         </span>
                         <span style={{ fontFamily: theme.font.mono, fontWeight: 700, color: theme.text.warning, fontVariantNumeric: "tabular-nums", minWidth: "5.4ch", display: "inline-block", textAlign: "right" }}>
                           {formatClock(pen.remainingSec)}

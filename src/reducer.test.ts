@@ -77,6 +77,99 @@ describe("matchReducer", () => {
     expect(state.activePenalties[0]?.remainingSec).toBe(119);
   });
 
+  it("märker händelser med klocka: manuell när signalen saknas", () => {
+    let state = makeInitialState();
+    state = matchReducer(state, { type: "set_clock_input", clockInput: "manual" });
+    state = matchReducer(state, {
+      type: "confirm_goal",
+      lastSyncText: "ok",
+      event: goalEvent("ev_goal"),
+    });
+    expect(state.events[0]?.clockSource).toBe("manuell");
+  });
+
+  it("räknar fram klockan med förfluten tid i stället för ett tick i taget", () => {
+    let state = makeInitialState();
+    state = matchReducer(state, { type: "clock_elapsed", elapsedSec: 4 });
+    expect(state.clockSec).toBe(20 * 60 - 4);
+  });
+
+  it("rättar en klockjustering genom att lägga till en korrigering och flytta tillbaka klockan", () => {
+    let state = makeInitialState();
+    state = matchReducer(state, {
+      type: "commit_clock",
+      toSec: 1100,
+      event: {
+        id: "ev_adjust",
+        type: "clock",
+        team: "home",
+        period: "P1",
+        timeStr: "01:40",
+        fromSec: 1200,
+        toSec: 1100,
+        clockKind: "adjust",
+        penSnapshot: [],
+        synced: true,
+      },
+    });
+    expect(state.clockSec).toBe(1100);
+    state = matchReducer(state, {
+      type: "undo_last",
+      correction: {
+        id: "ev_correct",
+        type: "clock",
+        team: "home",
+        period: "P1",
+        timeStr: "00:00",
+        fromSec: 1100,
+        toSec: 1200,
+        clockKind: "correct",
+        synced: true,
+      },
+    });
+    expect(state.clockSec).toBe(1200);
+    expect(state.events.map((event) => event.id)).toEqual(["ev_correct", "ev_adjust"]);
+    expect(state.events[0]?.correctsEventId).toBe("ev_adjust");
+    expect(state.events[1]?.clockKind).toBe("adjust");
+  });
+
+  it("raderar inte en klockhändelse när den tas bort från loggen", () => {
+    let state = makeInitialState();
+    state = matchReducer(state, {
+      type: "append_event",
+      event: {
+        id: "ev_start_clock",
+        type: "clock",
+        team: "home",
+        period: "P1",
+        timeStr: "00:00",
+        fromSec: 1200,
+        toSec: 1200,
+        clockKind: "start",
+        synced: true,
+      },
+    });
+    const withoutCorrection = matchReducer(state, { type: "delete_event", id: "ev_start_clock" });
+    expect(withoutCorrection.events).toHaveLength(1);
+    state = matchReducer(state, {
+      type: "delete_event",
+      id: "ev_start_clock",
+      correction: {
+        id: "ev_correct_start",
+        type: "clock",
+        team: "home",
+        period: "P1",
+        timeStr: "00:00",
+        fromSec: 1200,
+        toSec: 1200,
+        clockKind: "correct",
+        synced: true,
+      },
+    });
+    expect(state.events.map((event) => event.id)).toEqual(["ev_correct_start", "ev_start_clock"]);
+    expect(state.clockSec).toBe(1200);
+  });
+
   it("lägger till mål och återställer perioden vid periodbyte", () => {
     let state = makeInitialState();
     state = matchReducer(state, {

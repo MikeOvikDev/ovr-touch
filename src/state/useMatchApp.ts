@@ -1,4 +1,17 @@
 import { useEffect, useMemo, useReducer, useRef, useState } from "react";
+import { makeClockEvent, shouldLogSparseTick } from "../clock/clockLog";
+import { MANUAL_CLOCK_BANNER, clockMarkForKind } from "../clock/clockSource";
+import { ManualClockAdapter } from "../clock/manualClockAdapter";
+import {
+  createAnchor,
+  defaultMonotonicMs,
+  remainingFromAnchor,
+  wholeRemainingSec,
+  type ClockAnchor,
+} from "../clock/monotonicClock";
+import { SimulatedClockAdapter } from "../clock/simulatedClockAdapter";
+import { requestScreenWakeLock, type WakeLockHandle } from "../clock/wakeLock";
+import { hockeyRulesFromState } from "../rulesConfig";
 import {
   AWAY_ROSTER,
   CUE_LABELS,
@@ -46,12 +59,24 @@ export function useMatchApp() {
   const stateRef = useRef(state);
   const persistRef = useRef(boot.persist);
   const [tab, setTab] = useState<TabKey>(() => tabForRole(boot.state.role));
-  const [clockRunning, setClockRunning] = useState<boolean>(false);
+  const [clockRunning, setClockRunningState] = useState<boolean>(false);
   const loadError = boot.error;
+  const clockRunningRef = useRef(false);
+  const [clockAnchor, setClockAnchor] = useState<ClockAnchor>(() =>
+    createAnchor(boot.state.clockSec, defaultMonotonicMs(), false)
+  );
+  const clockAnchorRef = useRef(clockAnchor);
+  const [displayClockSec, setDisplayClockSec] = useState<number>(() => boot.state.clockSec);
+  const simulatedClockRef = useRef(new SimulatedClockAdapter(boot.state.clockSec));
+  const manualClockRef = useRef(new ManualClockAdapter(boot.state.clockSec));
+  const lastLoggedElapsedRef = useRef<number | null>(null);
+  const wakeLockRef = useRef<WakeLockHandle | null>(null);
+  const [wakeLockMethod, setWakeLockMethod] = useState<string>("none");
 
   useEffect(() => {
     stateRef.current = state;
-  }, [state]);
+    clockRunningRef.current = clockRunning;
+  }, [state, clockRunning]);
 
   const music: MusicState = state.music ?? DEFAULT_MUSIC;
   const pendingCueRef = useRef<CueKey | null>(null);
@@ -61,6 +86,11 @@ export function useMatchApp() {
   const periodLen = lengths.periodLen;
   const otLen = lengths.otLen;
   const clockMode: "down" | "up" = state.clockMode ?? "down";
+  const clockInput: "simulated" | "manual" = state.clockInput ?? "simulated";
+  const clockMark = clockMarkForKind(clockInput === "manual" ? "manual" : "simulated", clockInput !== "manual");
+  const manualClock = clockInput === "manual";
+  const rules = hockeyRulesFromState(state);
+  const otSkaters: 3 | 4 = rules.otSkaters;
   const pause: PauseState = state.pause ?? DEFAULT_PAUSE;
   const numPeriods: 2 | 3 = state.numPeriods ?? 3;
   const phase = state.phase ?? "prep";
@@ -81,6 +111,32 @@ export function useMatchApp() {
   }
   function dispSec(internal: number): number {
     return displayedClockSec(internal, state.period, clockMode, lengths);
+  }
+
+  function setClockRunning(next: boolean | ((running: boolean) => boolean)): void {
+    const value = typeof next === "function" ? next(clockRunningRef.current) : next;
+    const now = defaultMonotonicMs();
+    const remaining = remainingFromAnchor(clockAnchorRef.current, now);
+    if (value) {
+      if ((stateRef.current.clockInput ?? "simulated") === "manual") {
+        manualClockRef.current.operatorSetRemaining(remaining);
+        manualClockRef.current.operatorStart();
+      } else {
+        simulatedClockRef.current.simulateBoardSetRemaining(remaining);
+        simulatedClockRef.current.simulateBoardStart();
+      }
+    } else if (clockRunningRef.current) {
+      if ((stateRef.current.clockInput ?? "simulated") === "manual") {
+        manualClockRef.current.operatorStop();
+      } else {
+        simulatedClockRef.current.simulateBoardStop();
+      }
+    }
+    const anchor = createAnchor(remaining, now, value);
+    clockAnchorRef.current = anchor;
+    setClockAnchor(anchor);
+    setDisplayClockSec(Math.floor(remaining));
+    setClockRunningState(value);
   }
   function fromDisp(shown: number): number {
     return remainingFromDisplayed(shown, state.period, clockMode, lengths);
@@ -198,7 +254,12 @@ export function useMatchApp() {
 
   function startMatch(): void {
     setClockRunning(false);
+    lastLoggedElapsedRef.current = 0;
     dispatch({ type: "start_match", event: noteEvent(stateRef.current, "Match startad") });
+    const startAnchor = createAnchor(stateRef.current.periodLen ?? 20 * 60, defaultMonotonicMs(), false);
+    clockAnchorRef.current = startAnchor;
+    setClockAnchor(startAnchor);
+    setDisplayClockSec(startAnchor.remainingSec);
     setTab(tabForRole(state.role));
   }
 
@@ -272,7 +333,17 @@ export function useMatchApp() {
       penSnapshot: prev.activePenalties,
       synced: true,
     };
-    dispatch({ type: "commit_clock", toSec: to, event: ev });
+    dispatch({ type: "commit_clock", toSec: to, event: { ...ev, clockKind: "adjust" } });
+    const now = defaultMonotonicMs();
+    const anchor = createAnchor(to, now, clockRunningRef.current);
+    clockAnchorRef.current = anchor;
+    setClockAnchor(anchor);
+    setDisplayClockSec(to);
+    if ((prev.clockInput ?? "simulated") === "manual") {
+      manualClockRef.current.operatorSetRemaining(to);
+    } else {
+      simulatedClockRef.current.simulateBoardSetRemaining(to);
+    }
   }
 
   function openAdjust(): void {
@@ -334,11 +405,59 @@ export function useMatchApp() {
   }, [state]);
 
   useEffect(() => {
-    if (!clockRunning) return;
-    const id = window.setInterval(() => {
-      dispatch({ type: "clock_tick" });
-    }, 1000);
-    return () => window.clearInterval(id);
+    if (!clockRunning) {
+      setDisplayClockSec(state.clockSec);
+      return;
+    }
+    let frame = 0;
+    const tick = () => {
+      const now = defaultMonotonicMs();
+      const remaining = wholeRemainingSec(clockAnchorRef.current, now);
+      setDisplayClockSec(remaining);
+      const prev = stateRef.current;
+      const elapsed = prev.clockSec - remaining;
+      if (elapsed > 0) {
+        dispatch({ type: "clock_elapsed", elapsedSec: elapsed });
+        const lengthsNow = periodLengthsFromState(prev);
+        const total = prev.period === "OT" ? lengthsNow.otLen : lengthsNow.periodLen;
+        const elapsedPlay = Math.max(0, total - remaining);
+        const interval = hockeyRulesFromState(prev).clockTickLogIntervalSec;
+        if (shouldLogSparseTick(lastLoggedElapsedRef.current, elapsedPlay, interval)) {
+          lastLoggedElapsedRef.current = elapsedPlay - (elapsedPlay % interval);
+          dispatch({
+            type: "append_event",
+            event: makeClockEvent({
+              id: newEventId(),
+              period: prev.period,
+              timeStr: elapsedTimeStrWithLengths(prev.period, remaining, lengthsNow),
+              kind: "tick",
+              remainingSec: remaining,
+              clockMark: clockMarkForKind(
+                (prev.clockInput ?? "simulated") === "manual" ? "manual" : "simulated",
+                (prev.clockInput ?? "simulated") !== "manual"
+              ),
+              synced: true,
+            }),
+          });
+        }
+      }
+      if (remaining <= 0) {
+        setClockRunning(false);
+        return;
+      }
+      frame = window.requestAnimationFrame(tick);
+    };
+    frame = window.requestAnimationFrame(tick);
+    const onVisible = () => {
+      if (document.visibilityState === "visible") tick();
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      window.cancelAnimationFrame(frame);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
+    // Klockan läses från det monotona ankaret. setClockRunning synkar adaptern.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [clockRunning]);
 
   useEffect(() => {
@@ -346,6 +465,78 @@ export function useMatchApp() {
       setClockRunning(false);
     }
   }, [clockRunning, state.clockSec]);
+
+  useEffect(() => {
+    if (!clockRunning) return;
+    const prev = stateRef.current;
+    dispatch({
+      type: "append_event",
+      event: makeClockEvent({
+        id: newEventId(),
+        period: prev.period,
+        timeStr: elapsedTimeStrWithLengths(prev.period, prev.clockSec, periodLengthsFromState(prev)),
+        kind: "start",
+        remainingSec: prev.clockSec,
+        clockMark: clockMarkForKind(
+          (prev.clockInput ?? "simulated") === "manual" ? "manual" : "simulated",
+          (prev.clockInput ?? "simulated") !== "manual"
+        ),
+        synced: true,
+      }),
+    });
+    return () => {
+      const stopped = stateRef.current;
+      dispatch({
+        type: "append_event",
+        event: makeClockEvent({
+          id: newEventId(),
+          period: stopped.period,
+          timeStr: elapsedTimeStrWithLengths(stopped.period, stopped.clockSec, periodLengthsFromState(stopped)),
+          kind: "stop",
+          remainingSec: stopped.clockSec,
+          clockMark: clockMarkForKind(
+            (stopped.clockInput ?? "simulated") === "manual" ? "manual" : "simulated",
+            (stopped.clockInput ?? "simulated") !== "manual"
+          ),
+          synced: true,
+        }),
+      });
+    };
+    // Logga bara övergången start/stopp, inte varje omrendering.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [clockRunning]);
+
+  useEffect(() => {
+    const inMatch = (state.phase ?? "prep") === "match";
+    if (!inMatch) {
+      void wakeLockRef.current?.release();
+      wakeLockRef.current = null;
+      setWakeLockMethod("none");
+      return;
+    }
+    let cancelled = false;
+    const acquire = async () => {
+      await wakeLockRef.current?.release();
+      const handle = await requestScreenWakeLock();
+      if (cancelled) {
+        await handle.release();
+        return;
+      }
+      wakeLockRef.current = handle;
+      setWakeLockMethod(handle.method);
+    };
+    void acquire();
+    const onVisible = () => {
+      if (document.visibilityState === "visible") void acquire();
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      cancelled = true;
+      document.removeEventListener("visibilitychange", onVisible);
+      void wakeLockRef.current?.release();
+      wakeLockRef.current = null;
+    };
+  }, [state.phase]);
 
   function resolvedShotTeam(ev: MatchEvent): TeamKey {
     return resolvedShotTeamWithSides(ev, homeDefendsP1, state.numPeriods ?? 3, otHomeDefends);
@@ -370,6 +561,13 @@ export function useMatchApp() {
   function changePeriod(p: PeriodKey): void {
     setClockRunning(false);
     dispatch({ type: "change_period", period: p });
+    lastLoggedElapsedRef.current = 0;
+    const lengthsNow = periodLengthsFromState(stateRef.current);
+    const remaining = p === "OT" ? lengthsNow.otLen : lengthsNow.periodLen;
+    const anchor = createAnchor(remaining, defaultMonotonicMs(), false);
+    clockAnchorRef.current = anchor;
+    setClockAnchor(anchor);
+    setDisplayClockSec(remaining);
   }
 
   function adjustClock(delta: number): void {
@@ -385,7 +583,12 @@ export function useMatchApp() {
     setGoalA1(null);
     setGoalA2(null);
     setGoalTime(elapsedTimeStr(state.period, state.clockSec));
-    setGoalGs(computeGameSituation(team, state.activePenalties));
+    setGoalGs(
+      computeGameSituation(team, state.activePenalties, {
+        period: state.period,
+        rules: hockeyRulesFromState(state),
+      })
+    );
     setGoalEng(false);
     setGoalPlusLine(1);
     setGoalMinusLine(1);
@@ -479,8 +682,59 @@ export function useMatchApp() {
   }
 
   function eventLabel(ev: MatchEvent): string {
-    if (ev.type === "shot") return formatSpeakerText({ ...ev, team: resolvedShotTeam(ev) });
-    return formatSpeakerText(ev);
+    const base = ev.type === "shot" ? formatSpeakerText({ ...ev, team: resolvedShotTeam(ev) }) : formatSpeakerText(ev);
+    if (ev.clockSource === "manuell" && !base.includes("klocka: manuell")) {
+      return base + " klocka: manuell";
+    }
+    return base;
+  }
+
+  function loseClockSignal(): void {
+    const prev = stateRef.current;
+    if ((prev.clockInput ?? "simulated") === "manual") return;
+    simulatedClockRef.current.simulateSignalLost();
+    const remaining = remainingFromAnchor(clockAnchorRef.current, defaultMonotonicMs());
+    manualClockRef.current.operatorSetRemaining(remaining);
+    if (clockRunningRef.current) manualClockRef.current.operatorStart();
+    dispatch({ type: "set_clock_input", clockInput: "manual" });
+    dispatch({
+      type: "append_event",
+      event: makeClockEvent({
+        id: newEventId(),
+        period: prev.period,
+        timeStr: elapsedTimeStrWithLengths(prev.period, prev.clockSec, periodLengthsFromState(prev)),
+        kind: "signal_lost",
+        remainingSec: prev.clockSec,
+        clockMark: "manuell",
+        synced: true,
+      }),
+    });
+  }
+
+  function restoreClockSignal(): void {
+    const prev = stateRef.current;
+    if ((prev.clockInput ?? "simulated") !== "manual") return;
+    simulatedClockRef.current.simulateSignalRestored();
+    const remaining = remainingFromAnchor(clockAnchorRef.current, defaultMonotonicMs());
+    simulatedClockRef.current.simulateBoardSetRemaining(remaining);
+    if (clockRunningRef.current) simulatedClockRef.current.simulateBoardStart();
+    dispatch({ type: "set_clock_input", clockInput: "simulated" });
+    dispatch({
+      type: "append_event",
+      event: makeClockEvent({
+        id: newEventId(),
+        period: prev.period,
+        timeStr: elapsedTimeStrWithLengths(prev.period, prev.clockSec, periodLengthsFromState(prev)),
+        kind: "signal_restored",
+        remainingSec: prev.clockSec,
+        clockMark: "simulerad",
+        synced: true,
+      }),
+    });
+  }
+
+  function setOtSkaters(next: 3 | 4): void {
+    dispatch({ type: "set_ot_skaters", otSkaters: next });
   }
 
   function shotsAgainstSide(side: SideKey, period?: PeriodKey): number {
@@ -546,8 +800,44 @@ export function useMatchApp() {
     dispatch({ type: "change_goalie", event: ev, lastSyncText: syncText(stateRef.current) });
   }
 
+  function clockCorrectionEvent(target: MatchEvent): MatchEvent {
+    const prev = stateRef.current;
+    const restore = target.clockKind === "adjust" || target.clockKind === "correct" || (target.clockKind === undefined && target.fromSec !== undefined);
+    const toSec = restore ? (target.fromSec ?? prev.clockSec) : prev.clockSec;
+    return makeClockEvent({
+      id: newEventId(),
+      period: prev.period,
+      timeStr: elapsedTimeStrWithLengths(prev.period, toSec, periodLengthsFromState(prev)),
+      kind: "correct",
+      remainingSec: prev.clockSec,
+      fromSec: prev.clockSec,
+      toSec,
+      clockMark: clockMarkForKind(
+        (prev.clockInput ?? "simulated") === "manual" ? "manual" : "simulated",
+        (prev.clockInput ?? "simulated") !== "manual"
+      ),
+      correctsEventId: target.id,
+      penSnapshot: prev.activePenalties,
+      synced: true,
+    });
+  }
+
+  function syncClockAnchor(remainingSec: number): void {
+    const anchor = createAnchor(remainingSec, defaultMonotonicMs(), clockRunningRef.current);
+    clockAnchorRef.current = anchor;
+    setClockAnchor(anchor);
+    setDisplayClockSec(remainingSec);
+  }
+
   function undoLastEvent(): void {
     if (state.events.length === 0 || state.signedAt) return;
+    const latest = state.events[0];
+    if (latest?.type === "clock") {
+      const correction = clockCorrectionEvent(latest);
+      dispatch({ type: "undo_last", correction });
+      if (correction.toSec !== undefined) syncClockAnchor(correction.toSec);
+      return;
+    }
     dispatch({ type: "undo_last" });
   }
 
@@ -579,6 +869,13 @@ export function useMatchApp() {
     dispatch({ type: "reset" });
     persistRef.current = true;
     saveState(fresh);
+    lastLoggedElapsedRef.current = null;
+    const anchor = createAnchor(fresh.clockSec, defaultMonotonicMs(), false);
+    clockAnchorRef.current = anchor;
+    setClockAnchor(anchor);
+    setDisplayClockSec(fresh.clockSec);
+    simulatedClockRef.current = new SimulatedClockAdapter(fresh.clockSec);
+    manualClockRef.current = new ManualClockAdapter(fresh.clockSec);
     setTab("intro");
   }
 
@@ -630,6 +927,14 @@ export function useMatchApp() {
 
   function deleteEvent(id: string): void {
     if (state.signedAt) return;
+    const target = state.events.find((event) => event.id === id);
+    if (target?.type === "clock") {
+      const correction = clockCorrectionEvent(target);
+      dispatch({ type: "delete_event", id, correction });
+      if (correction.toSec !== undefined) syncClockAnchor(correction.toSec);
+      if (editingId === id) setEditingId(null);
+      return;
+    }
     dispatch({ type: "delete_event", id });
     if (editingId === id) setEditingId(null);
   }
@@ -639,7 +944,7 @@ export function useMatchApp() {
   }
 
   const inMatch = phase === "match";
-  const clockBarBg = clockRunning ? "#0b7a3e" : "#b42318";
+  const clockBarBg = manualClock ? "#c9a227" : clockRunning ? "#0b7a3e" : "#b42318";
   const shellStyle = makeShellStyle(theme, inMatch);
   const cardStyle = makeCardStyle(theme);
   const btnBase = makeBtnBase(theme);
@@ -673,6 +978,16 @@ export function useMatchApp() {
     setTab,
     clockRunning,
     setClockRunning,
+    displayClockSec,
+    clockInput,
+    clockMark,
+    manualClock,
+    manualClockBanner: MANUAL_CLOCK_BANNER,
+    otSkaters,
+    wakeLockMethod,
+    loseClockSignal,
+    restoreClockSignal,
+    setOtSkaters,
     music,
     pause,
     pauseText,
