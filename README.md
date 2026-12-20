@@ -2,7 +2,7 @@
 
 Fristående mobilwebbapp av den klickbara prototypen för att registrera ishockeyhändelser i lagbåset.
 
-Appen innehåller bara fiktiva demodata. Den gör inga nätverksanrop mot externa tjänster. Matchläget sparas i IndexedDB. Befintligt läge i `localStorage` migreras vid första start. En service worker cachar bara appens egna filer så att demon kan laddas om utan nät. GitHub Pages serverar appen under `/ovr-touch/`.
+Appen innehåller bara fiktiva demodata. Den gör inga nätverksanrop mot externa tjänster. Matchläget sparas i IndexedDB. Befintligt läge i `localStorage` migreras vid första start. Originalet raderas först när migreringen har verifierats. Ogiltiga poster läggs i karantän och visas som ett meddelande. En service worker cachar bara appens egna filer så att demon kan laddas om utan nät. GitHub Pages serverar appen under `/ovr-touch/`.
 
 Live: https://mikeovikdev.github.io/ovr-touch/
 

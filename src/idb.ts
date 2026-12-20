@@ -1,14 +1,17 @@
 /** IndexedDB för matchläge, migreringsflaggor och utkorgen. */
 
 export const DB_NAME = "ovr-touch";
-export const DB_VERSION = 1;
+export const DB_VERSION = 2;
 
 export const STORE_KV = "kv";
 export const STORE_OUTBOX = "outbox";
 export const STORE_META = "meta";
+export const STORE_QUARANTINE = "quarantine";
 
 export const KV_MATCH_STATE = "matchState";
+export const KV_MIGRATION_STAGING = "migrationStaging";
 export const META_MIGRATED = "migratedFromLocalStorage";
+export const META_MIGRATION_VERIFIED = "migrationVerified";
 export const META_PROTOCOL_SIGNED = "protocolSigned";
 export const META_PROTOCOL_CONFIRMED = "protocolConfirmed";
 
@@ -44,6 +47,9 @@ export function openOvrDb(): Promise<IDBDatabase> {
       }
       if (!db.objectStoreNames.contains(STORE_META)) {
         db.createObjectStore(STORE_META);
+      }
+      if (!db.objectStoreNames.contains(STORE_QUARANTINE)) {
+        db.createObjectStore(STORE_QUARANTINE, { keyPath: "id" });
       }
     };
     request.onsuccess = () => resolve(request.result);
