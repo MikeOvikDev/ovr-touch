@@ -1,0 +1,73 @@
+:root {
+  color-scheme: light dark;
+  --page-bg: #fcfcfc;
+  --page-fg: #141414;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --page-bg: #070707;
+    --page-fg: #fcfcfc;
+  }
+}
+
+* {
+  box-sizing: border-box;
+  -webkit-tap-highlight-color: transparent;
+}
+
+html,
+body,
+#root {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  min-height: 100%;
+  min-height: 100dvh;
+  background: var(--page-bg);
+  color: var(--page-fg);
+}
+
+html,
+body {
+  height: 100%;
+  overflow: hidden;
+  overscroll-behavior: none;
+  touch-action: manipulation;
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+
+body {
+  font-family: -apple-system, BlinkMacSystemFont, system-ui, "Segoe UI", sans-serif;
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: "tnum" 1;
+}
+
+#root {
+  height: 100%;
+  height: 100dvh;
+  overflow: auto;
+  overscroll-behavior: none;
+  -webkit-overflow-scrolling: touch;
+}
+
+button,
+input,
+select,
+textarea,
+a {
+  touch-action: manipulation;
+  font: inherit;
+}
+
+button {
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+input,
+textarea,
+select {
+  font-size: 16px;
+}
