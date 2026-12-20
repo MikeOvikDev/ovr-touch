@@ -1,0 +1,3 @@
+# Ägare för workflowar och kärnlogik. Kräver Mikaels granskning innan merge.
+.github/workflows/ @MikeOvikDev
+src/matchLogic.ts @MikeOvikDev
