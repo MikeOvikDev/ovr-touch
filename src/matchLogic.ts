@@ -142,6 +142,8 @@ export interface MatchEvent {
   penSnapshot?: ActivePenalty[];
   side?: SideKey;
   synced: boolean;
+  /** Saknas i prototypens äldre händelser. Aktuell version sätts av uppcastern. */
+  schemaversion?: number;
 }
 
 export interface PeriodLengths {
