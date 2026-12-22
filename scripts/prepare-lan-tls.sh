@@ -46,11 +46,11 @@ caroot="$(mkcert -CAROOT)"
 cp "$caroot/rootCA.pem" certs/rootCA.pem
 chmod 644 certs/rootCA.pem
 
-hosts="${lan_ip}, ${host_name}.local, localhost"
+hosts="https://${lan_ip}:443, https://${host_name}.local:443, https://localhost:443"
 {
   printf 'OVR_LAN_BIND=%s\n' "$lan_ip"
   printf 'OVR_LAN_IP=%s\n' "$lan_ip"
-  printf 'OVR_TLS_HOSTS=%s\n' "$hosts"
+  printf 'OVR_TLS_HOSTS="%s"\n' "$hosts"
   printf 'OVR_PHONE_URL=https://%s/ovr-touch/\n' "$lan_ip"
   printf 'OVR_PHONE_URL_LOCAL=https://%s.local/ovr-touch/\n' "$host_name"
 } > certs/lan.env
