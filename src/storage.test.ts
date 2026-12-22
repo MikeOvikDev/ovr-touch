@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { STORAGE_KEY, makeInitialState } from "./demoData";
 import { KV_MATCH_STATE, STORE_KV, idbGet } from "./idb";
+import { deriveClockRunningFromLog, type MatchEvent } from "./matchLogic";
 import { listQuarantine } from "./quarantine";
 import {
   QUARANTINE_KEY,
@@ -191,6 +192,54 @@ describe("lagring", () => {
     await initStorage();
     expect(loadMatch().persist).toBe(true);
     expect(loadMatch().error).toBeNull();
+  });
+
+  it("behåller en gående klocklogg från IndexedDB så att återställningsstoppet kan loggas vid omladdning", async () => {
+    await initStorage();
+    const start: MatchEvent = {
+      id: "ev_start",
+      type: "clock",
+      team: "home",
+      period: "P1",
+      timeStr: "00:00",
+      clockKind: "start",
+      fromSec: 1200,
+      toSec: 1200,
+      synced: true,
+    };
+    const running = { ...makeInitialState(), role: "tidtagare" as const, events: [start] };
+    saveState(running);
+    await whenStorageIdle();
+    expect(localStorage.getItem(STORAGE_KEY)).toBeNull();
+
+    await forgetStorageCacheForTests();
+    await initStorage();
+    const reloaded = loadMatch();
+    expect(reloaded.persist).toBe(true);
+    expect(reloaded.error).toBeNull();
+    expect(reloaded.state.events[0]?.id).toBe("ev_start");
+    expect(deriveClockRunningFromLog(reloaded.state.events)).toBe(true);
+
+    const stopped: MatchEvent = {
+      id: "ev_recovery",
+      type: "clock",
+      team: "home",
+      period: "P1",
+      timeStr: "00:00",
+      clockKind: "stop",
+      fromSec: 1200,
+      toSec: 1200,
+      reason: "recovery",
+      actorRole: "tidtagare",
+      synced: true,
+    };
+    saveState({ ...reloaded.state, events: [stopped, ...reloaded.state.events] });
+    await whenStorageIdle();
+    await forgetStorageCacheForTests();
+    await initStorage();
+    const afterStop = loadMatch();
+    expect(afterStop.state.events[0]?.reason).toBe("recovery");
+    expect(deriveClockRunningFromLog(afterStop.state.events)).toBe(false);
   });
 
   it("sparar bara när inläsningen lyckats", async () => {
