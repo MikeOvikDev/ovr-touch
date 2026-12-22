@@ -15,6 +15,17 @@ npm run dev
 
 Dev-servern körs under `/ovr-touch/`.
 
+## Lint och tester
+
+```bash
+npm run lint
+npm test
+```
+
+GitHub Actions kör lint, tester och bygge på pull requests och på push mot `main`. Deploy till GitHub Pages sker bara från workflowen för Pages vid push till `main`.
+
+**Varje merge till `main` publicerar direkt** till GitHub Pages på https://mikeovikdev.github.io/ovr-touch/. En pull request publicerar inte. Se `CONTRIBUTING.md` för föreslagna skyddsregler. Reglerna är inte aktiverade.
+
 ## Bygg
 
 ```bash
