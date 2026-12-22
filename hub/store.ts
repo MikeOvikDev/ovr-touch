@@ -53,9 +53,10 @@ export class HubStore {
   constructor(dataDir: string) {
     this.dataDir = dataDir;
     mkdirSync(join(dataDir, "matches"), { recursive: true });
+    mkdirSync(join(dataDir, "tmp"), { recursive: true });
     this.keys = new MatchKeyStore(dataDir);
     this.securityDb = new DatabaseSync(join(dataDir, "security.sqlite"));
-    this.securityDb.exec("PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL;");
+    this.securityDb.exec("PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA temp_store=MEMORY;");
     this.securityDb.exec(`
       CREATE TABLE IF NOT EXISTS security_log (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -77,7 +78,7 @@ export class HubStore {
 
   openMatchDb(matchId: string): DatabaseSync {
     const db = new DatabaseSync(this.matchDbPath(matchId));
-    db.exec("PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL;");
+    db.exec("PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA temp_store=MEMORY;");
     return db;
   }
 
@@ -264,7 +265,7 @@ export class HubStore {
     const path = this.matchDbPath(matchId);
     if (existsSync(path)) {
       const matchDb = new DatabaseSync(path);
-      matchDb.exec("PRAGMA wal_checkpoint(TRUNCATE);");
+      matchDb.exec("PRAGMA temp_store=MEMORY; PRAGMA wal_checkpoint(TRUNCATE);");
       matchDb.close();
       for (const suffix of ["", "-wal", "-shm"]) {
         const file = path + suffix;
