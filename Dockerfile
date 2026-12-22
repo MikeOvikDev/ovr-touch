@@ -12,6 +12,7 @@ FROM node:22-bookworm-slim
 WORKDIR /app
 ENV OVR_DATA_DIR=/data
 ENV OVR_HUB_PORT=8787
+ENV OVR_HUB_HOST=0.0.0.0
 COPY --from=build /out/server.js /app/server.js
 RUN mkdir -p /data && chown -R node:node /data /app
 USER node
