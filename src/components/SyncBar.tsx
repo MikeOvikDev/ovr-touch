@@ -28,7 +28,7 @@ export function SyncBar() {
               type="button"
               onClick={() => dispatch({ type: "toggle_offline" })}
               style={{
-                minHeight: 40,
+                minHeight: 44,
                 padding: "4px 10px",
                 borderRadius: theme.radius.md,
                 border: "1px solid " + (state.offlineSim ? theme.text.warning : theme.border.default),

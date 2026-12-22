@@ -12,6 +12,7 @@ import {
   type PeriodKey,
   type SideKey,
 } from "../matchLogic";
+import { isPenaltyExpiringSoon } from "../roleUx";
 import { ClockAdjustPanel } from "../components/ClockAdjustPanel";
 import { GoalieWizard } from "../components/GoalieWizard";
 import { GoalWizard } from "../components/GoalWizard";
@@ -26,11 +27,13 @@ export function MatchView() {
   const clockCorrectionHint = !state.role
     ? "Välj roll först för att korrigera klockan."
     : "Den här rollen får inte korrigera klockan.";
+  const clockAllowed = canControlClock(state.role);
   return (
     <>
         {/* MATCH TAB */}
         {tab === "match" && phase === "match" && (
-          <>
+          <div className={state.role === "tidtagare" ? "ovr-match ovr-match-clock-only" : "ovr-match"}>
+            <div className="ovr-match-board">
             <div style={cardStyle}>
               <div
                 style={{
@@ -49,9 +52,13 @@ export function MatchView() {
                       <button
                         key={p}
                         type="button"
-                        onClick={() => changePeriod(p)}
+                        disabled={!clockAllowed}
+                        onClick={() => {
+                          if (!clockAllowed) return;
+                          changePeriod(p);
+                        }}
                         style={{
-                          minHeight: 40,
+                          minHeight: 44,
                           minWidth: 46,
                           borderRadius: theme.radius.md,
                           border: "1px solid " + (active ? theme.text.primary : theme.border.default),
@@ -59,7 +66,8 @@ export function MatchView() {
                           color: active ? theme.text.onPrimary : theme.text.primary,
                           fontSize: 14,
                           fontWeight: 700,
-                          cursor: "pointer",
+                          cursor: clockAllowed ? "pointer" : "default",
+                          opacity: clockAllowed ? 1 : 0.55,
                         }}
                       >
                         {p}
@@ -69,8 +77,8 @@ export function MatchView() {
                 </div>
                 <span
                   style={{
-                    fontSize: 12,
-                    fontWeight: 600,
+                    fontSize: 13,
+                    fontWeight: 700,
                     color: clockRunning ? theme.text.success : theme.text.secondary,
                   }}
                 >
@@ -82,10 +90,10 @@ export function MatchView() {
                 </span>
               </div>
 
-              <div style={{ fontSize: 12, color: theme.text.secondary, marginBottom: 10 }}>
+              <div style={{ fontSize: 13, color: theme.text.secondary, marginBottom: 10 }}>
                 {TEAM_NAMES.home} försvarar {SIDE_LABELS[homeDefendsSide(state.period, homeDefendsP1, numPeriods, otHomeDefends)].toLowerCase()} · {TEAM_NAMES.away} försvarar {SIDE_LABELS[oppositeSide(homeDefendsSide(state.period, homeDefendsP1, numPeriods, otHomeDefends))].toLowerCase()}
               </div>
-              {state.period === "OT" && (
+              {state.period === "OT" && clockAllowed && (
                 <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 6, marginBottom: 10 }}>
                   {(["sekretariat", "bortre"] as SideKey[]).map((side) => {
                     const active = homeDefendsSide("OT", homeDefendsP1, numPeriods, otHomeDefends) === side;
@@ -134,7 +142,7 @@ export function MatchView() {
                   <div style={{ fontSize: 44, fontWeight: 700, lineHeight: 1.05, fontVariantNumeric: "tabular-nums" }}>
                     {stats.homeGoals}
                   </div>
-                  <div style={{ fontSize: 12, color: theme.text.secondary, marginTop: 4 }}>
+                  <div style={{ fontSize: 13, color: theme.text.secondary, marginTop: 4 }}>
                     Skott: {stats.homeShots} · MV {goalieLabel(state.homeGoalie)}
                   </div>
                 </div>
@@ -156,7 +164,7 @@ export function MatchView() {
                   <div style={{ fontSize: 44, fontWeight: 700, lineHeight: 1.05, fontVariantNumeric: "tabular-nums" }}>
                     {stats.awayGoals}
                   </div>
-                  <div style={{ fontSize: 12, color: theme.text.secondary, marginTop: 4 }}>
+                  <div style={{ fontSize: 13, color: theme.text.secondary, marginTop: 4 }}>
                     Skott: {stats.awayShots} · MV {goalieLabel(state.awayGoalie)}
                   </div>
                 </div>
@@ -175,11 +183,11 @@ export function MatchView() {
                 }}
               >
                 <div
-                  onClick={handleClockTap}
-                  onDoubleClick={openAdjust}
-                  title="Dubbeltryck för att justera klockan"
+                  onClick={clockAllowed ? handleClockTap : undefined}
+                  onDoubleClick={clockAllowed ? openAdjust : undefined}
+                  title={clockAllowed ? "Dubbeltryck för att justera klockan" : "Klockan styrs av tidtagaren eller OVR"}
                   style={{
-                    cursor: "pointer",
+                    cursor: clockAllowed ? "pointer" : "default",
                     touchAction: "manipulation",
                     userSelect: "none",
                     fontSize: 46,
@@ -195,10 +203,11 @@ export function MatchView() {
                 >
                   {formatClock(dispSec(shownClockSec))}
                 </div>
-                <div style={{ fontSize: 12, color: theme.text.secondary }}>
+                <div style={{ fontSize: 13, color: theme.text.secondary }}>
                   {clockMode === "down" ? "Räknar ner" : "Räknar upp"} · speltid {elapsedTimeStr(state.period, shownClockSec)}
                 </div>
 
+                {clockAllowed ? (
                 <div style={{ display: "grid", gridTemplateColumns: "64px 1fr 64px", gap: 8, width: "100%" }}>
                   <button
                     type="button"
@@ -230,8 +239,27 @@ export function MatchView() {
                     +10s
                   </button>
                 </div>
+                ) : (
+                  <div
+                    role="status"
+                    style={{
+                      width: "100%",
+                      padding: "12px 10px",
+                      borderRadius: theme.radius.md,
+                      border: "1px solid " + theme.border.strong,
+                      background: theme.bg.elevated,
+                      color: theme.text.primary,
+                      fontSize: 14,
+                      fontWeight: 700,
+                      textAlign: "center",
+                    }}
+                  >
+                    Klockan styrs av tidtagaren eller OVR. Den här rollen kan inte starta eller stoppa.
+                  </div>
+                )}
               </div>
 
+              {clockAllowed && (
               <button
                 type="button"
                 onClick={openAdjust}
@@ -239,16 +267,19 @@ export function MatchView() {
               >
                 Justera klockan (eller dubbeltryck på tiden)
               </button>
+              )}
 
-              <ClockAdjustPanel />
+              {clockAllowed && <ClockAdjustPanel />}
 
               {state.activePenalties.length > 0 && (
                 <div style={{ marginTop: 12, display: "flex", flexDirection: "column", gap: 6 }}>
-                  <div style={{ fontSize: 12, fontWeight: 700, color: theme.text.secondary }}>
+                  <div style={{ fontSize: 13, fontWeight: 700, color: theme.text.secondary }}>
                     PÅGÅENDE UTVISNINGAR (räknar ner med klockan)
                   </div>
                   <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
-                    {state.activePenalties.map((pen) => (
+                    {state.activePenalties.map((pen) => {
+                      const soon = isPenaltyExpiringSoon(pen.remainingSec);
+                      return (
                       <div
                         key={pen.id}
                         style={{
@@ -257,8 +288,8 @@ export function MatchView() {
                           gap: 8,
                           padding: "8px 10px",
                           borderRadius: theme.radius.md,
-                          background: theme.fill.warningSubtle,
-                          border: "1px solid " + theme.border.strong,
+                          background: soon ? theme.fill.dangerSubtle : theme.fill.warningSubtle,
+                          border: "2px solid " + (soon ? theme.text.danger : theme.border.strong),
                           fontSize: 14,
                           fontWeight: 600,
                         }}
@@ -266,36 +297,38 @@ export function MatchView() {
                         <span>
                           {pen.team === "home" ? "H" : "B"} #{pen.playerNo === 0 ? "Lag" : pen.playerNo} · {pen.offence}
                           {pen.serving === false ? " · kö" : ""}
+                          {soon ? " · går ut snart" : ""}
                         </span>
-                        <span style={{ fontFamily: theme.font.mono, fontWeight: 700, color: theme.text.warning, fontVariantNumeric: "tabular-nums", minWidth: "5.4ch", display: "inline-block", textAlign: "right" }}>
+                        <span style={{ fontFamily: theme.font.mono, fontWeight: 700, color: soon ? theme.text.danger : theme.text.warning, fontVariantNumeric: "tabular-nums", minWidth: "5.4ch", display: "inline-block", textAlign: "right" }}>
                           {formatClock(pen.remainingSec)}
                         </span>
+                        {state.role !== "tidtagare" && (
                         <button
                           type="button"
                           onClick={() => clearPenaltyEarly(pen.id)}
                           style={{
-                            border: "none",
-                            background: "transparent",
-                            color: theme.text.secondary,
+                            border: "1px solid " + theme.border.strong,
+                            background: theme.bg.elevated,
+                            color: theme.text.primary,
                             cursor: "pointer",
-                            fontSize: 13,
+                            fontSize: 16,
                             fontWeight: 700,
-                            padding: "2px 4px",
+                            minHeight: 44,
+                            minWidth: 44,
+                            padding: 0,
                           }}
                           title="Avsluta utvisning"
                         >
                           ✕
                         </button>
+                        )}
                       </div>
-                    ))}
+                      );
+                    })}
                   </div>
                 </div>
               )}
             </div>
-
-            <GoalWizard />
-
-            <PenaltyWizard />
 
             {pause.active && (
               <div style={{ ...cardStyle, border: "2px solid " + theme.text.primary }}>
@@ -306,6 +339,8 @@ export function MatchView() {
                 <div style={{ fontSize: 13, textAlign: "center", color: theme.text.secondary, marginBottom: 8 }}>
                   Pausmusik: {music.playing !== null ? TRACKS[music.playing] : "Tyst"}
                 </div>
+                {clockAllowed && (
+                <>
                 <div style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: 6, marginBottom: 8 }}>
                   {[-60, -10, 10, 60].map((d) => (
                     <button key={d} type="button" onClick={() => adjustPause(d)} style={{ ...btnBase, minHeight: 56, fontSize: 15, fontWeight: 700 }}>
@@ -337,21 +372,23 @@ export function MatchView() {
                   </button>
                 </div>
                 {pauseText !== "" && parseMmSs(pauseText) === null && (
-                  <div style={{ fontSize: 12, color: theme.text.danger, marginBottom: 8 }}>Skriv tiden som mm:ss</div>
+                  <div style={{ fontSize: 13, color: theme.text.danger, marginBottom: 8 }}>Skriv tiden som mm:ss</div>
                 )}
                 <button type="button" onClick={() => endPause("Paus avslutad manuellt")} style={{ ...btnBase, width: "100%" }}>
                   Avsluta paus
                 </button>
+                </>
+                )}
               </div>
             )}
 
-            {state.clockSec <= 0 && (state.period === "OT" || state.period === (numPeriods === 2 ? "P2" : "P3")) && (
+            {clockAllowed && state.clockSec <= 0 && (state.period === "OT" || state.period === (numPeriods === 2 ? "P2" : "P3")) && (
               <button type="button" onClick={goToEnd} style={{ ...btnBase, width: "100%", fontWeight: 700 }}>
                 Avsluta match → protokoll
               </button>
             )}
 
-            {!pause.active && state.clockSec <= 0 && (
+            {clockAllowed && !pause.active && state.clockSec <= 0 && (
               <button type="button" onClick={startPause} style={{ ...btnBase, width: "100%" }}>
                 Starta paus ({formatClock(pause.length)})
               </button>
@@ -362,10 +399,16 @@ export function MatchView() {
                 <span style={{ color: theme.text.secondary }}>Musik (demo): </span>
                 <strong>{music.playing !== null ? TRACKS[music.playing] : "Tyst"}</strong>
               </div>
-              <button type="button" onClick={() => setTab("music")} style={{ ...btnBase, minHeight: 40, fontSize: 13, padding: "4px 10px" }}>
+              <button type="button" onClick={() => setTab("music")} style={{ ...btnBase, minHeight: 44, fontSize: 13, padding: "4px 10px" }}>
                 Musik
               </button>
             </div>
+            </div>
+
+            <div className="ovr-match-actions">
+            <GoalWizard />
+
+            <PenaltyWizard />
 
             <GoalieWizard />
 
@@ -429,7 +472,7 @@ export function MatchView() {
 
                 <div style={{ ...cardStyle, padding: 10 }}>
                   <div style={{ fontSize: 13, fontWeight: 700, marginBottom: 6 }}>Skott mot mål på respektive sida</div>
-                  <div style={{ fontSize: 12, color: theme.text.secondary, marginBottom: 8 }}>
+                  <div style={{ fontSize: 13, color: theme.text.secondary, marginBottom: 8 }}>
                     Båsen räknar skott mot målet på sin sida. Appen översätter till lag utifrån vilken ände lagen försvarar i perioden.
                   </div>
                   {(["sekretariat", "bortre"] as SideKey[]).map((side) => {
@@ -451,7 +494,7 @@ export function MatchView() {
                       </div>
                     );
                   })}
-                  <div style={{ fontSize: 12, color: theme.text.secondary }}>
+                  <div style={{ fontSize: 13, color: theme.text.secondary }}>
                     Skott {TEAM_NAMES.home} {stats.homeShots} · {TEAM_NAMES.away} {stats.awayShots}
                     {" · "}
                     {state.period} {stats.shotsByPeriod[state.period].home}–{stats.shotsByPeriod[state.period].away}
@@ -515,7 +558,8 @@ export function MatchView() {
                 </div>
               </div>
             )}
-          </>
+            </div>
+          </div>
         )}
     </>
   );

@@ -245,4 +245,70 @@ describe("uppcaster", () => {
     expect(upcastState(savedState({ clockSec: -1 })).ok).toBe(false);
     expect(upcastState(savedState({ clockSec: Number.NaN })).ok).toBe(false);
   });
+
+  it("läser speakerns kvitterade händelse-id", () => {
+    const loaded = upcastState(savedState({ speakerAckedIds: ["ev_goal", "ev_pen"] }));
+    expect(loaded.ok).toBe(true);
+    if (!loaded.ok) return;
+    expect(loaded.value.speakerAckedIds).toEqual(["ev_goal", "ev_pen"]);
+  });
+
+  it("avvisar ogiltiga kvitterade speaker-id i stället för att fylla i tyst", () => {
+    expect(upcastState(savedState({ speakerAckedIds: ["ev_goal", 12, "ev_pen"] })).ok).toBe(false);
+    expect(upcastState(savedState({ speakerAckedIds: "ev_goal" })).ok).toBe(false);
+  });
+
+  it("läser båsets valda lag och avvisar ogiltiga värden", () => {
+    const loaded = upcastState(savedState({ boxTeam: "away" }));
+    expect(loaded.ok).toBe(true);
+    if (!loaded.ok) return;
+    expect(loaded.value.boxTeam).toBe("away");
+    expect(upcastState(savedState({ boxTeam: "sekretariat" })).ok).toBe(false);
+  });
+
+  it("läser ett återställningsstopp och avvisar en ogiltig markering", () => {
+    const loaded = upcastEvent({
+      id: "ev_recovery",
+      type: "clock",
+      team: "home",
+      period: "P1",
+      timeStr: "01:00",
+      fromSec: 1140,
+      toSec: 1140,
+      clockKind: "stop",
+      reason: "recovery",
+      actorRole: "tidtagare",
+      synced: true,
+    });
+    expect(loaded.ok).toBe(true);
+    if (!loaded.ok) return;
+    expect(loaded.value.reason).toBe("recovery");
+    expect(
+      upcastEvent({
+        id: "ev_bad_reason",
+        type: "clock",
+        team: "home",
+        period: "P1",
+        timeStr: "01:00",
+        fromSec: 1140,
+        toSec: 1140,
+        clockKind: "stop",
+        reason: "annan",
+        synced: true,
+      }).ok
+    ).toBe(false);
+  });
+
+  it("avvisar ett skott utan lag i stället för att gissa laget", () => {
+    const result = upcastEvent({
+      id: "ev_shot",
+      type: "shot",
+      period: "P1",
+      timeStr: "01:00",
+      side: "sekretariat",
+      synced: true,
+    });
+    expect(result.ok).toBe(false);
+  });
+
 });

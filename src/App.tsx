@@ -16,11 +16,27 @@ import { SettingsView } from "./views/SettingsView";
 import { SpeakerView } from "./views/SpeakerView";
 
 function AppShell() {
-  const { shellStyle, phoneStyle, loadError, theme } = useMatchUi();
+  const { shellStyle, phoneStyle, loadError, clockRecoveryWarning, theme } = useMatchUi();
   return (
     <div style={shellStyle}>
       <ClockBar />
-      <div style={phoneStyle}>
+      <div className="app-frame" style={phoneStyle}>
+        {clockRecoveryWarning && (
+          <div
+            role="alert"
+            style={{
+              padding: 12,
+              borderRadius: theme.radius.lg,
+              border: "1px solid " + theme.text.warning,
+              background: theme.fill.warningSubtle,
+              color: theme.text.warning,
+              fontSize: 14,
+              fontWeight: 600,
+            }}
+          >
+            {clockRecoveryWarning}
+          </div>
+        )}
         {loadError && (
           <div
             role="alert"

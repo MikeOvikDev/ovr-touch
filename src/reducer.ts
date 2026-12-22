@@ -78,7 +78,8 @@ export type MatchAction =
   | { type: "delete_event"; id: string; correction?: MatchEvent }
   | { type: "correct_clock"; targetId: string; event: MatchEvent }
   | { type: "set_clock_mode"; mode: "down" | "up" }
-  | { type: "append_event"; event: MatchEvent };
+  | { type: "append_event"; event: MatchEvent }
+  | { type: "ack_speaker"; eventId: string };
 
 function withVersion(state: DemoState): DemoState {
   return state.schemaversion === SCHEMA_VERSION ? state : { ...state, schemaversion: SCHEMA_VERSION };
@@ -106,6 +107,13 @@ function correctionRoleAllowed(state: DemoState, correction: MatchEvent): boolea
   if (!correction.actorRole || !canControlClock(correction.actorRole)) return false;
   if (!canControlClock(state.role)) return false;
   return correction.actorRole === state.role;
+}
+
+/** Klockhändelse får skrivas bara av tidtagare eller OVR, och bara om actorRole är den valda rollen. */
+function clockWriteAllowed(state: DemoState, actorRole: MatchEvent["actorRole"]): boolean {
+  if (!canControlClock(state.role)) return false;
+  if (!actorRole || actorRole !== state.role) return false;
+  return canControlClock(actorRole);
 }
 
 function applyClockCorrection(state: DemoState, target: MatchEvent, correction: MatchEvent): DemoState {
@@ -252,7 +260,11 @@ export function matchReducer(state: DemoState, action: MatchAction): DemoState {
     case "clock_tick": {
       const ticked = tickMatchClock(state.clockSec, state.activePenalties, hockeyRulesFromState(state));
       if (ticked.clockSec === state.clockSec) return state;
-      return { ...state, clockSec: ticked.clockSec, activePenalties: ticked.activePenalties };
+      return {
+        ...state,
+        clockSec: ticked.clockSec,
+        activePenalties: ticked.activePenalties,
+      };
     }
     case "clock_elapsed": {
       const next = applyElapsedClock(
@@ -277,12 +289,14 @@ export function matchReducer(state: DemoState, action: MatchAction): DemoState {
       };
     }
     case "change_period":
+      if (!canControlClock(state.role)) return state;
       return {
         ...state,
         period: action.period,
         clockSec: clockAfterPeriodChange(action.period, periodLengthsFromState(state)),
       };
     case "commit_clock": {
+      if (!clockWriteAllowed(state, action.event.actorRole)) return state;
       const lengths = periodLengthsFromState(state);
       const maxSec = action.event.period === "OT" ? lengths.otLen : lengths.periodLen;
       const to = Math.max(0, Math.min(maxSec, action.toSec));
@@ -339,12 +353,14 @@ export function matchReducer(state: DemoState, action: MatchAction): DemoState {
       if (state.events.length === 0 || state.signedAt) return state;
       const latest = state.events[0];
       if (!latest) return state;
+      const acked = (state.speakerAckedIds ?? []).filter((id) => id !== latest.id);
       if (latest.type === "goalie") {
         return {
           ...state,
           events: state.events.slice(1),
           homeGoalie: latest.team === "home" ? latest.prevGoalie ?? state.homeGoalie : state.homeGoalie,
           awayGoalie: latest.team === "away" ? latest.prevGoalie ?? state.awayGoalie : state.awayGoalie,
+          speakerAckedIds: acked,
         };
       }
       if (latest.type === "clock") {
@@ -356,6 +372,7 @@ export function matchReducer(state: DemoState, action: MatchAction): DemoState {
           ...state,
           events: state.events.slice(1),
           activePenalties: latest.penSnapshot,
+          speakerAckedIds: acked,
         };
       }
       return {
@@ -366,6 +383,7 @@ export function matchReducer(state: DemoState, action: MatchAction): DemoState {
           state.activePenalties.find((p) => p.eventId === latest.id)?.id ?? "",
           hockeyRulesFromState(state)
         ),
+        speakerAckedIds: acked,
       };
     }
     case "clear_penalty":
@@ -461,12 +479,21 @@ export function matchReducer(state: DemoState, action: MatchAction): DemoState {
         ...state,
         events: state.events.filter((e) => e.id !== action.id),
         activePenalties: penalties,
+        speakerAckedIds: (state.speakerAckedIds ?? []).filter((id) => id !== action.id),
       };
     }
     case "set_clock_mode":
+      if (!canControlClock(state.role)) return state;
       return { ...state, clockMode: action.mode };
     case "append_event":
+      if (action.event.type === "clock" && !clockWriteAllowed(state, action.event.actorRole)) return state;
       return withPrepended(state, action.event);
+    case "ack_speaker": {
+      if (!state.events.some((event) => event.id === action.eventId)) return state;
+      const current = state.speakerAckedIds ?? [];
+      if (current.includes(action.eventId)) return state;
+      return { ...state, speakerAckedIds: [...current, action.eventId] };
+    }
     default:
       return state;
   }

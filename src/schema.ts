@@ -77,6 +77,9 @@ function validateEvent(event: MatchEvent): string | null {
       if (!event.actorRole || !ROLES.has(event.actorRole)) return "Klockkorrigering saknar giltig actorRole";
       if (typeof event.recordedAt !== "string" || event.recordedAt === "") return "Klockkorrigering saknar recordedAt";
     }
+    if (event.reason !== undefined && (event.reason !== "recovery" || event.clockKind !== "stop")) {
+      return "Klockhändelse har ogiltig återställningsmarkering";
+    }
   }
   return null;
 }
@@ -216,6 +219,10 @@ export function upcastEvent(raw: unknown, path = "event"): UpcastResult<MatchEve
       return fail("Händelsen har ogiltig klocktyp", raw, path + ".clockKind");
     }
     event.clockKind = raw.clockKind as MatchEvent["clockKind"];
+  }
+  if (raw.reason !== undefined) {
+    if (raw.reason !== "recovery") return fail("Händelsen har ogiltig återställningsmarkering", raw, path + ".reason");
+    event.reason = "recovery";
   }
 
   const invalid = validateEvent(event);
@@ -491,6 +498,19 @@ export function upcastState(raw: unknown): UpcastResult<DemoState> {
     state.approve = { home: raw.approve.home, away: raw.approve.away };
   }
   if (typeof raw.signedAt === "string") state.signedAt = raw.signedAt;
+  if (raw.speakerAckedIds !== undefined) {
+    if (!Array.isArray(raw.speakerAckedIds) || !raw.speakerAckedIds.every((id) => typeof id === "string")) {
+      return fail("Ogiltig lista med kvitterade speakerhändelser", raw, "speakerAckedIds");
+    }
+    state.speakerAckedIds = raw.speakerAckedIds;
+  }
+  if (raw.boxTeam !== undefined && raw.boxTeam !== null) {
+    const boxTeam = asTeam(raw.boxTeam);
+    if (!boxTeam) return fail("Ogiltigt lag för båset", raw, "boxTeam");
+    state.boxTeam = boxTeam;
+  } else if (raw.boxTeam === null) {
+    state.boxTeam = null;
+  }
 
   if (version.value >= 2) {
     if (raw.otSkaters !== 3 && raw.otSkaters !== 4) return fail("Matchläget saknar giltig övertidsnumerär", raw, "otSkaters");

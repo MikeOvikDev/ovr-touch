@@ -26,7 +26,7 @@ export function GoalWizard() {
                     type="button"
                     onClick={() => setGoalTeam(null)}
                     style={{
-                      minHeight: 40,
+                      minHeight: 44,
                       padding: "4px 12px",
                       borderRadius: theme.radius.md,
                       border: "1px solid " + theme.border.default,

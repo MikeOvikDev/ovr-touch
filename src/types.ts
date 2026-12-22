@@ -1,4 +1,4 @@
-import type { ActivePenalty, MatchEvent, PeriodKey, RoleKey, SideKey } from "./matchLogic";
+import type { ActivePenalty, MatchEvent, PeriodKey, RoleKey, SideKey, TeamKey } from "./matchLogic";
 import type { HockeyRulesConfig } from "./rulesConfig";
 
 export type TabKey = "intro" | "match" | "lineup" | "log" | "speaker" | "music" | "box";
@@ -66,4 +66,8 @@ export interface DemoState {
   hockeyRules?: Partial<HockeyRulesConfig>;
   /** `manual` när klocksignal saknas. */
   clockInput?: "simulated" | "manual";
+  /** Händelse-id som speakern har markerat som upplästa. */
+  speakerAckedIds?: string[];
+  /** Laget som båsansvarig valt när rollen togs. Byts inte när lagen byter ände. */
+  boxTeam?: TeamKey | null;
 }

@@ -125,6 +125,7 @@ describe("matchReducer", () => {
         toSec: 1100,
         clockKind: "adjust",
         penSnapshot: [],
+        actorRole: "tidtagare",
         synced: true,
       },
     });
@@ -164,6 +165,7 @@ describe("matchReducer", () => {
         fromSec: 1200,
         toSec: 1200,
         clockKind: "start",
+        actorRole: "tidtagare",
         synced: true,
       },
     });
@@ -205,6 +207,7 @@ describe("matchReducer", () => {
         toSec: 1100,
         clockKind: "adjust",
         penSnapshot: [],
+        actorRole: "tidtagare",
         synced: true,
       },
     });
@@ -242,7 +245,7 @@ describe("matchReducer", () => {
   });
 
   it("avvisar en klockkorrigering när ingen roll är vald", () => {
-    let state = makeInitialState();
+    let state = matchReducer(makeInitialState(), { type: "choose_role", role: "tidtagare" });
     state = matchReducer(state, {
       type: "commit_clock",
       toSec: 1100,
@@ -256,9 +259,11 @@ describe("matchReducer", () => {
         toSec: 1100,
         clockKind: "adjust",
         penSnapshot: [],
+        actorRole: "tidtagare",
         synced: true,
       },
     });
+    state = { ...state, role: null };
     const before = state;
     const next = matchReducer(state, {
       type: "undo_last",
@@ -281,7 +286,7 @@ describe("matchReducer", () => {
   });
 
   it("avvisar en klockkorrigering från en roll som inte får styra klockan", () => {
-    let state = matchReducer(makeInitialState(), { type: "choose_role", role: "speaker" });
+    let state = matchReducer(makeInitialState(), { type: "choose_role", role: "tidtagare" });
     state = matchReducer(state, {
       type: "commit_clock",
       toSec: 1100,
@@ -295,9 +300,11 @@ describe("matchReducer", () => {
         toSec: 1100,
         clockKind: "adjust",
         penSnapshot: [],
+        actorRole: "tidtagare",
         synced: true,
       },
     });
+    state = matchReducer(state, { type: "choose_role", role: "speaker" });
     const before = state;
     const next = matchReducer(state, {
       type: "delete_event",
@@ -350,6 +357,7 @@ describe("matchReducer", () => {
     const stats = computeMatchStats(state.events, "sekretariat", 3, null);
     expect(stats.homeGoals).toBe(1);
     expect(stats.homeShots).toBe(1);
+    state = matchReducer(state, { type: "choose_role", role: "ovr" });
     state = matchReducer(state, { type: "change_period", period: "P2" });
     expect(state.period).toBe("P2");
     expect(state.clockSec).toBe(20 * 60);
@@ -444,5 +452,164 @@ describe("matchReducer", () => {
     expect(hydrated.clockSec).toBe(1190);
     expect(hydrated.events[0]?.playerNo).toBe(18);
     expect(hydrated.events[0]?.schemaversion).toBe(SCHEMA_VERSION);
+  });
+
+  it("låter speakern kvittera en händelse som uppläst", () => {
+    let state = matchReducer(makeInitialState(), {
+      type: "confirm_goal",
+      event: goalEvent("ev_goal"),
+      lastSyncText: "ok",
+    });
+    state = matchReducer(state, { type: "ack_speaker", eventId: "ev_goal" });
+    expect(state.speakerAckedIds).toEqual(["ev_goal"]);
+    state = matchReducer(state, { type: "ack_speaker", eventId: "ev_goal" });
+    expect(state.speakerAckedIds).toEqual(["ev_goal"]);
+    state = matchReducer(state, { type: "undo_last" });
+    expect(state.events).toHaveLength(0);
+    expect(state.speakerAckedIds).toEqual([]);
+  });
+
+  it("låter tidtagare och OVR skriva klockhändelser, justera, byta period och ändra klockläge", () => {
+    for (const role of ["tidtagare", "ovr"] as const) {
+      let state = matchReducer(makeInitialState(), { type: "choose_role", role });
+      state = matchReducer(state, {
+        type: "append_event",
+        event: {
+          id: "ev_start_" + role,
+          type: "clock",
+          team: "home",
+          period: "P1",
+          timeStr: "00:00",
+          fromSec: 1200,
+          toSec: 1200,
+          clockKind: "start",
+          actorRole: role,
+          synced: true,
+        },
+      });
+      expect(state.events[0]?.id).toBe("ev_start_" + role);
+      state = matchReducer(state, {
+        type: "commit_clock",
+        toSec: 1100,
+        event: {
+          id: "ev_clock_" + role,
+          type: "clock",
+          team: "home",
+          period: "P1",
+          timeStr: "01:40",
+          fromSec: 1200,
+          toSec: 1100,
+          actorRole: role,
+          synced: true,
+        },
+      });
+      expect(state.clockSec).toBe(1100);
+      state = matchReducer(state, { type: "change_period", period: "P2" });
+      expect(state.period).toBe("P2");
+      state = matchReducer(state, { type: "set_clock_mode", mode: "up" });
+      expect(state.clockMode).toBe("up");
+    }
+  });
+
+  it("avvisar klockhändelser, korrigeringar och klockläge från speaker och bås", () => {
+    for (const role of ["speaker", "boxSekretariat", "boxBortre"] as const) {
+      let state = matchReducer(makeInitialState(), { type: "choose_role", role });
+      const before = state;
+      state = matchReducer(state, {
+        type: "append_event",
+        event: {
+          id: "ev_start_denied",
+          type: "clock",
+          team: "home",
+          period: "P1",
+          timeStr: "00:00",
+          clockKind: "start",
+          actorRole: role,
+          synced: true,
+        },
+      });
+      state = matchReducer(state, {
+        type: "commit_clock",
+        toSec: 1000,
+        event: {
+          id: "ev_clock_denied",
+          type: "clock",
+          team: "home",
+          period: "P1",
+          timeStr: "03:20",
+          fromSec: 1200,
+          toSec: 1000,
+          actorRole: role,
+          synced: true,
+        },
+      });
+      state = matchReducer(state, { type: "change_period", period: "P2" });
+      state = matchReducer(state, { type: "set_clock_mode", mode: "up" });
+      expect(state.clockSec).toBe(before.clockSec);
+      expect(state.period).toBe("P1");
+      expect(state.clockMode).toBe("down");
+      expect(state.events).toEqual(before.events);
+    }
+  });
+
+  it("avvisar en klockhändelse när actorRole inte är den valda rollen", () => {
+    let state = matchReducer(makeInitialState(), { type: "choose_role", role: "tidtagare" });
+    const before = state;
+    state = matchReducer(state, {
+      type: "append_event",
+      event: {
+        id: "ev_wrong_actor",
+        type: "clock",
+        team: "home",
+        period: "P1",
+        timeStr: "00:00",
+        clockKind: "start",
+        actorRole: "ovr",
+        synced: true,
+      },
+    });
+    expect(state).toBe(before);
+  });
+
+  it("loggar ett återställningsstopp för tidtagare och avvisar det från speaker", () => {
+    let state = matchReducer(makeInitialState(), { type: "choose_role", role: "tidtagare" });
+    state = matchReducer(state, {
+      type: "append_event",
+      event: {
+        id: "ev_recovery_stop",
+        type: "clock",
+        team: "home",
+        period: "P1",
+        timeStr: "01:00",
+        fromSec: 1140,
+        toSec: 1140,
+        clockKind: "stop",
+        reason: "recovery",
+        actorRole: "tidtagare",
+        synced: true,
+      },
+    });
+    expect(state.events[0]?.reason).toBe("recovery");
+    expect(state.events[0]?.actorRole).toBe("tidtagare");
+
+    state = matchReducer(state, { type: "choose_role", role: "speaker" });
+    const before = state;
+    state = matchReducer(state, {
+      type: "append_event",
+      event: {
+        id: "ev_recovery_denied",
+        type: "clock",
+        team: "home",
+        period: "P1",
+        timeStr: "01:00",
+        fromSec: 1140,
+        toSec: 1140,
+        clockKind: "stop",
+        reason: "recovery",
+        actorRole: "speaker",
+        synced: true,
+      },
+    });
+    expect(state).toBe(before);
   });
 });

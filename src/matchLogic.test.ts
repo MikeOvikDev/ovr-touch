@@ -7,6 +7,7 @@ import {
   clockAfterPeriodLenChange,
   computeGameSituation,
   computeMatchStats,
+  deriveClockRunningFromLog,
   countsShorthanded,
   displayedClockSec,
   elapsedTimeStr,
@@ -18,6 +19,7 @@ import {
   periodLengthSec,
   periodOrder,
   remainingFromDisplayed,
+  resolvedShotTeam,
   tickActivePenalties,
   tickMatchClock,
   type ActivePenalty,
@@ -166,6 +168,109 @@ describe("mål", () => {
     expect(stats.shotsByPeriod.P1).toEqual({ home: 2, away: 0 });
     expect(stats.shotsByPeriod.P2).toEqual({ home: 0, away: 1 });
     expect(stats.unsyncedCount).toBe(1);
+  });
+
+  it("behåller laget som sparades på skottet när sidinställningen ändras", () => {
+    const events: MatchEvent[] = [
+      {
+        id: "s_saved",
+        type: "shot",
+        team: "away",
+        period: "P1",
+        timeStr: "02:00",
+        side: "bortre",
+        synced: true,
+      },
+    ];
+    const before = computeMatchStats(events, "sekretariat", 3, null);
+    const afterSideChange = computeMatchStats(events, "bortre", 3, null);
+    expect(before.awayShots).toBe(1);
+    expect(before.homeShots).toBe(0);
+    expect(afterSideChange.awayShots).toBe(1);
+    expect(afterSideChange.homeShots).toBe(0);
+    expect(resolvedShotTeam(events[0]!, "bortre", 3, null)).toBe("away");
+  });
+});
+
+function clockEvent(
+  id: string,
+  clockKind: NonNullable<MatchEvent["clockKind"]>,
+  extra: Partial<MatchEvent> = {}
+): MatchEvent {
+  return {
+    id,
+    type: "clock",
+    team: "home",
+    period: "P1",
+    timeStr: "00:00",
+    clockKind,
+    fromSec: 1200,
+    toSec: 1200,
+    synced: true,
+    ...extra,
+  };
+}
+
+describe("klockans gångläge från loggen", () => {
+  it("räknar tom logg som att klockan stod", () => {
+    expect(deriveClockRunningFromLog([])).toBe(false);
+  });
+
+  it("räknar loggen som gående när den slutar med start", () => {
+    expect(deriveClockRunningFromLog([clockEvent("start", "start")])).toBe(true);
+    expect(
+      deriveClockRunningFromLog([clockEvent("tick", "tick"), clockEvent("start", "start")])
+    ).toBe(true);
+  });
+
+  it("räknar loggen som stoppad när den slutar med stopp", () => {
+    expect(
+      deriveClockRunningFromLog([clockEvent("stop", "stop"), clockEvent("start", "start")])
+    ).toBe(false);
+  });
+
+  it("bortser från en korrigerad start och ett korrigerat stopp", () => {
+    const correctedStart = [
+      clockEvent("correct_start", "correct", { correctsEventId: "start" }),
+      clockEvent("start", "start"),
+    ];
+    expect(deriveClockRunningFromLog(correctedStart)).toBe(false);
+
+    const correctedStop = [
+      clockEvent("correct_stop", "correct", { correctsEventId: "stop" }),
+      clockEvent("stop", "stop"),
+      clockEvent("start", "start"),
+    ];
+    expect(deriveClockRunningFromLog(correctedStop)).toBe(true);
+  });
+
+  it("låter signalförlust och återställd signal inte ändra gångläget", () => {
+    const stoppedAfterSignal = [
+      clockEvent("stop", "stop"),
+      clockEvent("restored", "signal_restored"),
+      clockEvent("lost", "signal_lost"),
+      clockEvent("start", "start"),
+    ];
+    expect(deriveClockRunningFromLog(stoppedAfterSignal)).toBe(false);
+
+    const runningAfterSignal = [
+      clockEvent("restored", "signal_restored"),
+      clockEvent("lost", "signal_lost"),
+      clockEvent("start", "start"),
+    ];
+    expect(deriveClockRunningFromLog(runningAfterSignal)).toBe(true);
+  });
+
+  it("räknar start i period 2 som gående tills periodens stopp", () => {
+    const startedInP2 = [
+      clockEvent("start_p2", "start", { period: "P2", timeStr: "00:00" }),
+      clockEvent("stop_p1", "stop", { period: "P1", timeStr: "20:00" }),
+      clockEvent("start_p1", "start", { period: "P1", timeStr: "00:00" }),
+    ];
+    expect(deriveClockRunningFromLog(startedInP2)).toBe(true);
+
+    const stoppedInP2 = [clockEvent("stop_p2", "stop", { period: "P2", timeStr: "04:00" }), ...startedInP2];
+    expect(deriveClockRunningFromLog(stoppedInP2)).toBe(false);
   });
 });
 
