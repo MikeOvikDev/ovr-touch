@@ -20,6 +20,7 @@ Testet är ett internt demoläge. Live-läget är tekniskt spärrat. Hubben och 
 Undanta också katalogen och repots `certs/` från iCloud Drive, Dropbox, OneDrive, Google Drive och annan molnsynk. Lägg dem inte i Skrivbord, Dokument eller en synkad mapp. Kontrollera de verkliga sökvägarna:
 
 ```bash
+mkdir -p "$HOME/ovr-touch-hub-data"
 repo="$(pwd -P)"
 data="$(cd "$HOME/ovr-touch-hub-data" && pwd -P)"
 printf '%s\n%s\n' "$data" "$repo/certs"
@@ -31,8 +32,8 @@ Ingen av raderna får börja med `$HOME/Library/Mobile Documents`, `$HOME/Librar
 
 Gör stegen i den här ordningen på MacBook Pro 2019 (Intel).
 
-1. Kontrollera ägare och FileVault enligt `INSTALL.md` avsnitt 1.
-2. Installera Docker Desktop för Intel/amd64 och starta det.
+1. Kontrollera ägare och FileVault enligt `INSTALL.md` avsnitt 1. ⚠ Overifierat i torrkörning, kontrollera på MacBook.
+2. Installera Docker Desktop för Intel/amd64 och starta det. ⚠ Overifierat i torrkörning, kontrollera på MacBook.
 3. Node behövs för att bygga PWA:n. Installera Node 22 om `node -v` inte visar 22 eller senare.
 4. Installera mkcert:
 
@@ -40,9 +41,18 @@ Gör stegen i den här ordningen på MacBook Pro 2019 (Intel).
 brew install mkcert
 ```
 
+⚠ Overifierat i torrkörning, kontrollera på MacBook. `brew` finns bara på macOS.
+
 5. Caddy körs via compose-profilen `lan`. En separat Caddy-installation behövs inte.
-6. Klona repot och gå till katalogen för den här grenen.
-7. Skapa datakatalogen och undanta den från Time Machine:
+6. Klona `main` och gå till den klonade katalogen:
+
+```bash
+git clone https://github.com/MikeOvikDev/ovr-touch.git
+cd ovr-touch
+git checkout main
+```
+
+7. Skapa datakatalogen och undanta den från Time Machine. ⚠ Overifierat i torrkörning, kontrollera på MacBook. `tmutil` finns bara på macOS.
 
 ```bash
 export OVR_HOST_DATA_DIR="$HOME/ovr-touch-hub-data"
@@ -64,6 +74,8 @@ npm run build
 scripts/prepare-lan-tls.sh
 ```
 
+På MacBook läser skriptet LAN-IP från `en0` eller `en1`. Om ingen adress hittas, sätt `OVR_LAN_IP` till MacBookens wifi-adress och kör igen.
+
 10. Starta hubben och Caddy:
 
 ```bash
@@ -71,11 +83,19 @@ scripts/start-lan-test.sh
 curl -fsS http://127.0.0.1:8787/api/health
 ```
 
-Svaret ska innehålla `"ok":true` och `"dataMode":"demo"`. Hubben ligger kvar på `127.0.0.1:8787`. Telefonerna når bara HTTPS på port 443 via Caddy. P8-10 gäller fortfarande: compose publicerar inte hubben på LAN.
+Svaret ska innehålla `"ok":true` och `"dataMode":"demo"`. Kontrollera sedan samma sak över HTTPS med adressen som skriptet skrev ut:
+
+```bash
+curl -fsS --cacert certs/rootCA.pem https://<LAN-IP>/api/health
+```
+
+Byt `<LAN-IP>` mot adressen i utskriften. Hubben ligger kvar på `127.0.0.1:8787`. Telefonerna når bara HTTPS på port 443 via Caddy. P8-10 gäller fortfarande: compose publicerar inte hubben på LAN. Port 80 ska inte svara.
 
 ## 2. Lita på rotcertifikatet
 
 Kopiera bara `certs/rootCA.pem` till telefonen. Kopiera aldrig `rootCA-key.pem` eller `certs/lan-key.pem`.
+
+⚠ Overifierat i torrkörning, kontrollera på MacBook. Stegen nedan kräver en riktig iPhone eller Android.
 
 ### iPhone
 
@@ -99,13 +119,14 @@ Telefonerna öppnar adressen som `scripts/prepare-lan-tls.sh` skrev ut, till exe
 https://192.168.1.20/ovr-touch/
 ```
 
-`<värdnamn>.local` fungerar bara om telefonen slår upp `.local`.
+`<värdnamn>.local` fungerar bara om telefonen slår upp `.local`. ⚠ Overifierat i torrkörning, kontrollera på MacBook.
 
-macOS-brandväggen:
+macOS-brandväggen. ⚠ Overifierat i torrkörning, kontrollera på MacBook.
 
-1. Öppna Systeminställningar > Nätverk > Brandvägg.
-2. Tillåt inkommande anslutningar för Docker. Caddy i compose lyssnar på LAN-IP:t, port 443.
-3. Öppna inte port 8787 mot nätet.
+1. Öppna Systeminställningar. På macOS Ventura och senare heter brandväggen Nätverk > Brandvägg. På äldre macOS ligger den under Säkerhet och integritet > Brandvägg.
+2. Om macOS frågar om Docker Desktop får ta emot inkommande anslutningar, tillåt det. Caddy publiceras på MacBookens LAN-IP, port 443.
+3. Kontrollera att port 443 svarar på LAN-adressen och att port 80 inte gör det.
+4. Öppna inte port 8787 mot nätet. Den ska bara svara på `127.0.0.1`.
 
 Telefonerna och MacBooken ska vara på samma wifi.
 
@@ -130,10 +151,10 @@ Ingen roll är förvald.
 7. Tidtagaren stoppar klockan.
 8. Sekreteraren registrerar mål för Hemmalaget nr 11.
 9. Sekreteraren registrerar utvisning för Bortalaget nr 10.
-10. Tidtagaren startar klockan igen. När utvisningen har räknats ned ska speakern se **Bortalaget fulltaligt** när laget blir fulltaligt. Om perioden är lång kan tidtagaren låta klockan gå tills utvisningstiden har gått.
-11. Tidtagaren ställer klockan på 01:05, startar den och låter den passera 01:00. Speakern ska se **1 minut kvar**.
-12. Tidtagaren stoppar klockan. Sekreteraren registrerar ett nytt mål för Hemmalaget medan Bortalaget har en aktiv tvåminutersutvisning. Speakern ska se mål i numerärt övertal.
-13. Stäng av wifi på speakertelefonen i några sekunder och slå på det igen. Telefonen ska återansluta och visa samma logg och klocka som de andra.
+10. Tidtagaren stoppar klockan om den går. Sekreteraren registrerar ett nytt mål för Hemmalaget medan utvisningen fortfarande gäller. Speakern ska se **Mål i powerplay för Hemmalaget.**
+11. Tidtagaren startar klockan och låter den gå tills utvisningstiden är slut. Speakern ska se **Bortalaget fulltaligt.** En tvåminutersutvisning kräver att matchklockan går två minuter, om tiden inte kortas med klocktick.
+12. Tidtagaren ställer klockan på 01:05, startar den och låter den passera 01:00. Speakern ska se **Nu återstår 1 minut av perioden.**
+13. Stäng av wifi på speakertelefonen i några sekunder och slå på det igen. Telefonen ska återansluta och visa samma logg och klocka som de andra. ⚠ Overifierat i torrkörning, kontrollera på MacBook. Wifi-avbrott på en riktig telefon är inte samma sak som att stänga en WebSocket.
 
 I manuellt klockläge pushar tidtagaren själv utropen **1 minut kvar**, **fulltaligt** och **mål i övertal**.
 
@@ -154,8 +175,10 @@ Det här är en övning inför tömningssignalen R17. R17 är inte införd ännu
 1. Stoppa tjänsterna:
 
 ```bash
-docker compose --profile lan down
+docker compose --env-file certs/lan.env --profile lan down
 ```
+
+Kommandot behöver `certs/lan.env`. Utan filen avbryts det eftersom `OVR_LAN_BIND` saknas. Kör det innan `certs/` raderas.
 
 2. Töm hubbens matchfiler. Matchdatabaserna ligger i `$OVR_HOST_DATA_DIR/matches`. De inlindade matchnycklarna ligger som `*.key` direkt i `$OVR_HOST_DATA_DIR`, inte i en underkatalog `keys`.
 
@@ -168,7 +191,7 @@ find "$OVR_HOST_DATA_DIR" \( -name '*.db' -o -name '*.db-wal' -o -name '*.db-shm
 
 `find` ska inte skriva ut några rader. Katalogen `~/ovr-touch-hub-data` får finnas kvar, men den ska inte innehålla matcher eller nycklar.
 
-3. Rensa klientdata på varje telefon.
+3. Rensa klientdata på varje telefon. ⚠ Overifierat i torrkörning, kontrollera på MacBook.
    - iPhone Safari: Inställningar > Safari > Avancerat > Webbplatsdata. Ta bort posten för MacBookens adress. Ta också bort den installerade profilen om testet är slut: Inställningar > Allmänt > VPN och enhetshantering.
    - Android Chrome: Inställningar > Webbplatsinställningar eller låsikonen i adressfältet > Behörigheter / Data. Rensa lagrad data för adressen. Ta bort CA-certifikatet under Säkerhet > Kryptering och autentiseringsuppgifter > Betrodda autentiseringsuppgifter > Användare, om testet är slut.
 
