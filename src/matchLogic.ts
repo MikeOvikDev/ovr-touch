@@ -120,6 +120,27 @@ export function canControlClock(role: RoleKey | null | undefined): boolean {
   return role === "tidtagare" || role === "ovr";
 }
 
+/**
+ * Räknar fram om klockan gick utifrån loggen. Händelserna ligger med den senaste först.
+ * En korrigerad start eller ett korrigerat stopp räknas inte. Tick, justering och
+ * signalbyte ändrar inte gångläget. Tom logg betyder att klockan stod.
+ */
+export function deriveClockRunningFromLog(events: readonly MatchEvent[]): boolean {
+  const corrected = new Set<string>();
+  for (const event of events) {
+    if (event.type === "clock" && event.clockKind === "correct" && event.correctsEventId) {
+      corrected.add(event.correctsEventId);
+    }
+  }
+  for (const event of events) {
+    if (event.type !== "clock" || event.clockKind === "correct") continue;
+    if (corrected.has(event.id)) continue;
+    if (event.clockKind === "start") return true;
+    if (event.clockKind === "stop") return false;
+  }
+  return false;
+}
+
 /** Standardlängd för en ordinarie period, i sekunder. */
 export const DEFAULT_PERIOD_LEN = 20 * 60;
 /** Standardlängd för förlängning, i sekunder. */
@@ -173,6 +194,8 @@ export interface MatchEvent {
   actorRole?: RoleKey;
   /** Tidpunkt från en injicerad klocka, så att omspelning blir deterministisk. */
   recordedAt?: string;
+  /** `recovery` när stoppet loggas för att klockan gick vid omladdning. */
+  reason?: "recovery";
 }
 
 export interface PeriodLengths {
@@ -667,6 +690,9 @@ export function formatSpeakerText(
   if (ev.type === "clock") {
     const mark = ev.clockSource === "manuell" ? " klocka: manuell." : "";
     if (ev.clockKind === "start") return "Klocka startad, tid " + ev.timeStr + "." + mark;
+    if (ev.clockKind === "stop" && ev.reason === "recovery") {
+      return "Klocka stoppad efter omladdning, tid " + ev.timeStr + "." + mark;
+    }
     if (ev.clockKind === "stop") return "Klocka stoppad, tid " + ev.timeStr + "." + mark;
     if (ev.clockKind === "tick") return "Klocktick, tid " + ev.timeStr + "." + mark;
     if (ev.clockKind === "signal_lost") return "Klocksignal saknas – manuell tid.";

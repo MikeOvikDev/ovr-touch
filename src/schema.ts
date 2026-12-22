@@ -77,6 +77,9 @@ function validateEvent(event: MatchEvent): string | null {
       if (!event.actorRole || !ROLES.has(event.actorRole)) return "Klockkorrigering saknar giltig actorRole";
       if (typeof event.recordedAt !== "string" || event.recordedAt === "") return "Klockkorrigering saknar recordedAt";
     }
+    if (event.reason !== undefined && (event.reason !== "recovery" || event.clockKind !== "stop")) {
+      return "Klockhändelse har ogiltig återställningsmarkering";
+    }
   }
   return null;
 }
@@ -216,6 +219,10 @@ export function upcastEvent(raw: unknown, path = "event"): UpcastResult<MatchEve
       return fail("Händelsen har ogiltig klocktyp", raw, path + ".clockKind");
     }
     event.clockKind = raw.clockKind as MatchEvent["clockKind"];
+  }
+  if (raw.reason !== undefined) {
+    if (raw.reason !== "recovery") return fail("Händelsen har ogiltig återställningsmarkering", raw, path + ".reason");
+    event.reason = "recovery";
   }
 
   const invalid = validateEvent(event);

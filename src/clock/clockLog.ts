@@ -27,6 +27,7 @@ export function makeClockEvent(input: {
   correctsEventId?: string;
   actorRole?: MatchEvent["actorRole"];
   recordedAt?: string;
+  reason?: MatchEvent["reason"];
 }): MatchEvent {
   const notes: Record<ClockEventKind, string> = {
     start: "Klocka startad",
@@ -45,13 +46,14 @@ export function makeClockEvent(input: {
     timeStr: input.timeStr,
     clockKind: input.kind,
     clockSource: input.clockMark,
-    note: notes[input.kind],
+    note: input.reason === "recovery" ? "Klocka stoppad efter omladdning" : notes[input.kind],
     fromSec: input.fromSec ?? input.remainingSec,
     toSec: input.toSec ?? input.remainingSec,
     penSnapshot: input.penSnapshot,
     correctsEventId: input.correctsEventId,
     actorRole: input.actorRole,
     recordedAt: input.recordedAt,
+    reason: input.reason,
     synced: input.synced,
   };
 }

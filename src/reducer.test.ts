@@ -570,4 +570,46 @@ describe("matchReducer", () => {
     });
     expect(state).toBe(before);
   });
+
+  it("loggar ett återställningsstopp för tidtagare och avvisar det från speaker", () => {
+    let state = matchReducer(makeInitialState(), { type: "choose_role", role: "tidtagare" });
+    state = matchReducer(state, {
+      type: "append_event",
+      event: {
+        id: "ev_recovery_stop",
+        type: "clock",
+        team: "home",
+        period: "P1",
+        timeStr: "01:00",
+        fromSec: 1140,
+        toSec: 1140,
+        clockKind: "stop",
+        reason: "recovery",
+        actorRole: "tidtagare",
+        synced: true,
+      },
+    });
+    expect(state.events[0]?.reason).toBe("recovery");
+    expect(state.events[0]?.actorRole).toBe("tidtagare");
+
+    state = matchReducer(state, { type: "choose_role", role: "speaker" });
+    const before = state;
+    state = matchReducer(state, {
+      type: "append_event",
+      event: {
+        id: "ev_recovery_denied",
+        type: "clock",
+        team: "home",
+        period: "P1",
+        timeStr: "01:00",
+        fromSec: 1140,
+        toSec: 1140,
+        clockKind: "stop",
+        reason: "recovery",
+        actorRole: "speaker",
+        synced: true,
+      },
+    });
+    expect(state).toBe(before);
+  });
 });

@@ -28,6 +28,7 @@ import {
   PENALTY_MINUTES,
   attackingTeam,
   canControlClock,
+  deriveClockRunningFromLog,
   computeGameSituation,
   computeMatchStats,
   displayedClockSec,
@@ -54,14 +55,92 @@ import { syncStateRef } from "./syncStateRef";
 import { loadMatch, newEventId, nowHHMM, saveState, shuffledList, tabForRole } from "../storage";
 import type { CueKey, DemoState, MusicState, PauseState, TabKey } from "../types";
 
+function actionWritesMatchEvent(action: MatchAction): boolean {
+  switch (action.type) {
+    case "start_pause":
+    case "end_pause":
+    case "pause_tick":
+    case "start_match":
+    case "go_to_end":
+    case "sign":
+    case "commit_clock":
+    case "confirm_goal":
+    case "confirm_penalty":
+    case "add_shot":
+    case "timeout":
+    case "change_goalie":
+    case "undo_last":
+    case "delete_event":
+    case "correct_clock":
+    case "append_event":
+      return true;
+    default:
+      return false;
+  }
+}
+
 export function useMatchApp(recordedAtNow: () => string = () => new Date().toISOString()) {
   const theme = useGrokTheme();
   const [boot] = useState(() => loadMatch());
   const [state, rawDispatch] = useReducer(matchReducer, boot.state);
   const stateRef = useRef(state);
-  function dispatch(action: MatchAction): void {
+  const interruptedClock = deriveClockRunningFromLog(boot.state.events);
+  const recoveryPendingRef = useRef(interruptedClock);
+  const [clockRecoveryWarning, setClockRecoveryWarning] = useState<string | null>(() =>
+    interruptedClock
+      ? canControlClock(boot.state.role)
+        ? "Klockan gick när appen laddades om. Ett stopp loggas innan något annat skrivs."
+        : "Klockan gick när appen laddades om. Välj tidtagare eller OVR så att stoppet kan loggas."
+      : null
+  );
+
+  function applyAction(action: MatchAction): void {
     syncStateRef(stateRef, matchReducer, action);
     rawDispatch(action);
+  }
+
+  function logRecoveryStop(role: RoleKey): void {
+    const prev = stateRef.current;
+    const before = prev.events.length;
+    applyAction({
+      type: "append_event",
+      event: makeClockEvent({
+        id: newEventId(),
+        period: prev.period,
+        timeStr: elapsedTimeStrWithLengths(prev.period, prev.clockSec, periodLengthsFromState(prev)),
+        kind: "stop",
+        remainingSec: prev.clockSec,
+        clockMark: clockMarkForKind(
+          (prev.clockInput ?? "simulated") === "manual" ? "manual" : "simulated",
+          (prev.clockInput ?? "simulated") !== "manual"
+        ),
+        actorRole: role,
+        reason: "recovery",
+        synced: true,
+      }),
+    });
+    if (stateRef.current.events.length === before) return;
+    recoveryPendingRef.current = false;
+    setClockRecoveryWarning(
+      "Klockan gick när appen laddades om. Stoppet är loggat som återställning. Starta klockan igen när spelet fortsätter."
+    );
+  }
+
+  function dispatch(action: MatchAction): void {
+    if (recoveryPendingRef.current) {
+      if (action.type === "choose_role") {
+        applyAction(action);
+        if (canControlClock(action.role)) logRecoveryStop(action.role);
+        return;
+      }
+      const role = stateRef.current.role;
+      if (role && canControlClock(role)) {
+        logRecoveryStop(role);
+      } else if (actionWritesMatchEvent(action)) {
+        return;
+      }
+    }
+    applyAction(action);
   }
   const persistRef = useRef(boot.persist);
   const [tab, setTab] = useState<TabKey>(() => tabForRole(boot.state.role));
@@ -83,6 +162,14 @@ export function useMatchApp(recordedAtNow: () => string = () => new Date().toISO
     stateRef.current = state;
     clockRunningRef.current = clockRunning;
   }, [state, clockRunning]);
+
+  useLayoutEffect(() => {
+    if (!recoveryPendingRef.current) return;
+    const role = stateRef.current.role;
+    if (role && canControlClock(role)) logRecoveryStop(role);
+    // Återställningsstoppet ska skrivas en gång vid start, innan andra händelser.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const music: MusicState = state.music ?? DEFAULT_MUSIC;
   const pendingCueRef = useRef<CueKey | null>(null);
@@ -704,6 +791,7 @@ export function useMatchApp(recordedAtNow: () => string = () => new Date().toISO
 
   function loseClockSignal(): void {
     const prev = stateRef.current;
+    if (!canControlClock(prev.role)) return;
     if ((prev.clockInput ?? "simulated") === "manual") return;
     simulatedClockRef.current.simulateSignalLost();
     const remaining = remainingFromAnchor(clockAnchorRef.current, defaultMonotonicMs());
@@ -727,6 +815,7 @@ export function useMatchApp(recordedAtNow: () => string = () => new Date().toISO
 
   function restoreClockSignal(): void {
     const prev = stateRef.current;
+    if (!canControlClock(prev.role)) return;
     if ((prev.clockInput ?? "simulated") !== "manual") return;
     simulatedClockRef.current.simulateSignalRestored();
     const remaining = remainingFromAnchor(clockAnchorRef.current, defaultMonotonicMs());
@@ -979,6 +1068,7 @@ export function useMatchApp(recordedAtNow: () => string = () => new Date().toISO
   return {
     theme,
     loadError,
+    clockRecoveryWarning,
     inMatch,
     clockBarBg,
     shellStyle,
