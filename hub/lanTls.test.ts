@@ -6,7 +6,9 @@ describe("LAN-TLS och nyckelskydd", () => {
   it("Caddy terminerar TLS, döljer retention och loggar inga begäranden", () => {
     const caddy = readFileSync(resolve("Caddyfile"), "utf8");
     expect(caddy.includes("tls {$OVR_TLS_CERT")).toBe(true);
-    expect(caddy.includes("handle /api/retention")).toBe(true);
+    expect(caddy.includes("handle /api/retention*")).toBe(true);
+    expect(caddy.includes("https://localhost:443")).toBe(true);
+    expect(caddy.includes("auto_https off")).toBe(true);
     expect(caddy.includes("respond \"Not found\" 404")).toBe(true);
     expect(caddy.includes("reverse_proxy {$OVR_HUB_UPSTREAM")).toBe(true);
     expect(caddy.includes("output discard")).toBe(true);
@@ -20,6 +22,27 @@ describe("LAN-TLS och nyckelskydd", () => {
     expect(compose.includes("127.0.0.1:8787:8787")).toBe(true);
     expect(compose.includes("hub:8787")).toBe(true);
     expect(compose.includes("\"8787:8787\"")).toBe(false);
+    expect(compose.includes(":80:80")).toBe(false);
+    expect(compose.includes("caddy:2.10.2@sha256:c3d7ee5d2b11f9dc54f947f68a734c84e9c9666c92c88a7f30b9cba5da182adb")).toBe(true);
+  });
+
+  it("P11-1 exporterar lan.env innan docker compose läser OVR_LAN_BIND", () => {
+    const script = readFileSync(resolve("scripts/start-lan-test.sh"), "utf8");
+    const exportAt = script.indexOf("set -a");
+    const sourceAt = script.indexOf("source certs/lan.env");
+    const unexportAt = script.indexOf("set +a");
+    const composeAt = script.indexOf("docker compose");
+    expect(exportAt).toBeGreaterThan(-1);
+    expect(sourceAt).toBeGreaterThan(exportAt);
+    expect(unexportAt).toBeGreaterThan(sourceAt);
+    expect(composeAt).toBeGreaterThan(unexportAt);
+    expect(script.includes("--env-file certs/lan.env")).toBe(true);
+  });
+
+  it("P11-2 certifikatsskriptet skriver https-adresser med port 443", () => {
+    const script = readFileSync(resolve("scripts/prepare-lan-tls.sh"), "utf8");
+    expect(script.includes("https://${lan_ip}:443")).toBe(true);
+    expect(script.includes("https://${host_name}.local:443")).toBe(true);
   });
 
   it("certifikatsskriptet skriver ut telefonadressen och inte nyckelinnehåll", () => {
