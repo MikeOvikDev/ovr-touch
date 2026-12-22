@@ -51,6 +51,7 @@ import {
   type TeamKey,
 } from "../matchLogic";
 import { matchReducer, type MatchAction } from "../reducer";
+import { clearClockRecoveryOnReset, recoveryRoleOnChoose } from "./clockRecovery";
 import { syncStateRef } from "./syncStateRef";
 import {
   getStorageWriteError,
@@ -140,7 +141,8 @@ export function useMatchApp(recordedAtNow: () => string = () => new Date().toISO
     if (recoveryPendingRef.current) {
       if (action.type === "choose_role") {
         applyAction(action);
-        if (canControlClock(action.role)) logRecoveryStop(action.role);
+        const recoveryRole = recoveryRoleOnChoose(recoveryPendingRef.current, action.role);
+        if (recoveryRole) logRecoveryStop(recoveryRole);
         return;
       }
       const role = stateRef.current.role;
@@ -986,6 +988,9 @@ export function useMatchApp(recordedAtNow: () => string = () => new Date().toISO
     setGoalTeam(null);
     setPenTeam(null);
     setEditingId(null);
+    const clearedRecovery = clearClockRecoveryOnReset();
+    recoveryPendingRef.current = clearedRecovery.pending;
+    setClockRecoveryWarning(clearedRecovery.warning);
     const fresh = makeInitialState();
     dispatch({ type: "reset" });
     persistRef.current = true;
