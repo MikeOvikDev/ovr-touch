@@ -34,3 +34,7 @@ npm run preview
 ```
 
 Det statiska bygget hamnar i `dist/` och publiceras till GitHub Pages från grenen `gh-pages`.
+
+## Pilot
+
+Installationsanvisning för demoläge, lokal HTTPS, LA3 och LA4 finns i `INSTALL.md`.
