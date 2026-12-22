@@ -1,0 +1,16 @@
+services:
+  hub:
+    build:
+      context: .
+      platforms:
+        - linux/amd64
+        - linux/arm64
+    ports:
+      - "8787:8787"
+    volumes:
+      - ovr-hub-data:/data
+    restart: unless-stopped
+
+volumes:
+  ovr-hub-data:
+    driver: local
