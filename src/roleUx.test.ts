@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { defendingTeam, type ActivePenalty, type MatchEvent } from "./matchLogic";
 import {
-  canControlClock,
   isBoxRole,
   isPenaltyExpiringSoon,
   isSpeakerAcked,
@@ -67,18 +66,6 @@ describe("båsfiltrerade utvisningar", () => {
     expect(isPenaltyExpiringSoon(10)).toBe(true);
     expect(isPenaltyExpiringSoon(1)).toBe(true);
     expect(isPenaltyExpiringSoon(0)).toBe(false);
-  });
-});
-
-describe("rollås för klockan", () => {
-  it("låter bara tidtagare och OVR styra klockan", () => {
-    expect(canControlClock("tidtagare")).toBe(true);
-    expect(canControlClock("ovr")).toBe(true);
-    expect(canControlClock("speaker")).toBe(false);
-    expect(canControlClock("boxSekretariat")).toBe(false);
-    expect(canControlClock("boxBortre")).toBe(false);
-    expect(canControlClock(null)).toBe(false);
-    expect(canControlClock(undefined)).toBe(false);
   });
 });
 

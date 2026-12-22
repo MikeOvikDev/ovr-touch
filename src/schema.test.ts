@@ -266,4 +266,16 @@ describe("uppcaster", () => {
     expect(upcastState(savedState({ boxTeam: "sekretariat" })).ok).toBe(false);
   });
 
+  it("avvisar ett skott utan lag i stället för att gissa laget", () => {
+    const result = upcastEvent({
+      id: "ev_shot",
+      type: "shot",
+      period: "P1",
+      timeStr: "01:00",
+      side: "sekretariat",
+      synced: true,
+    });
+    expect(result.ok).toBe(false);
+  });
+
 });

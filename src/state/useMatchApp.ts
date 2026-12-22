@@ -120,6 +120,7 @@ export function useMatchApp(recordedAtNow: () => string = () => new Date().toISO
   }
 
   function setClockRunning(next: boolean | ((running: boolean) => boolean)): void {
+    if (!canControlClock(stateRef.current.role)) return;
     const value = typeof next === "function" ? next(clockRunningRef.current) : next;
     const now = defaultMonotonicMs();
     const remaining = remainingFromAnchor(clockAnchorRef.current, now);
@@ -325,6 +326,7 @@ export function useMatchApp(recordedAtNow: () => string = () => new Date().toISO
 
   function commitClock(newSec: number): void {
     const prev = stateRef.current;
+    if (!canControlClock(prev.role) || !prev.role) return;
     const maxSec = periodLengthSecWithLengths(prev.period, periodLengthsFromState(prev));
     const to = Math.max(0, Math.min(maxSec, newSec));
     if (to === prev.clockSec) return;
@@ -337,6 +339,7 @@ export function useMatchApp(recordedAtNow: () => string = () => new Date().toISO
       fromSec: prev.clockSec,
       toSec: to,
       penSnapshot: prev.activePenalties,
+      actorRole: prev.role,
       synced: true,
     };
     dispatch({ type: "commit_clock", toSec: to, event: { ...ev, clockKind: "adjust" } });
@@ -442,6 +445,7 @@ export function useMatchApp(recordedAtNow: () => string = () => new Date().toISO
                 (prev.clockInput ?? "simulated") === "manual" ? "manual" : "simulated",
                 (prev.clockInput ?? "simulated") !== "manual"
               ),
+              actorRole: prev.role ?? undefined,
               synced: true,
             }),
           });
@@ -487,6 +491,7 @@ export function useMatchApp(recordedAtNow: () => string = () => new Date().toISO
           (prev.clockInput ?? "simulated") === "manual" ? "manual" : "simulated",
           (prev.clockInput ?? "simulated") !== "manual"
         ),
+        actorRole: prev.role ?? undefined,
         synced: true,
       }),
     });
@@ -504,6 +509,7 @@ export function useMatchApp(recordedAtNow: () => string = () => new Date().toISO
             (stopped.clockInput ?? "simulated") === "manual" ? "manual" : "simulated",
             (stopped.clockInput ?? "simulated") !== "manual"
           ),
+          actorRole: stopped.role ?? undefined,
           synced: true,
         }),
       });
@@ -565,6 +571,7 @@ export function useMatchApp(recordedAtNow: () => string = () => new Date().toISO
   );
 
   function changePeriod(p: PeriodKey): void {
+    if (!canControlClock(stateRef.current.role)) return;
     setClockRunning(false);
     dispatch({ type: "change_period", period: p });
     lastLoggedElapsedRef.current = 0;
@@ -712,6 +719,7 @@ export function useMatchApp(recordedAtNow: () => string = () => new Date().toISO
         kind: "signal_lost",
         remainingSec: prev.clockSec,
         clockMark: "manuell",
+        actorRole: prev.role ?? undefined,
         synced: true,
       }),
     });
@@ -734,6 +742,7 @@ export function useMatchApp(recordedAtNow: () => string = () => new Date().toISO
         kind: "signal_restored",
         remainingSec: prev.clockSec,
         clockMark: "simulerad",
+        actorRole: prev.role ?? undefined,
         synced: true,
       }),
     });

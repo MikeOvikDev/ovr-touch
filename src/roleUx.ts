@@ -1,15 +1,8 @@
 import type { ActivePenalty, MatchEvent, RoleKey, TeamKey } from "./matchLogic";
 
+
 /** Varning i båset när en utvisning har så här många sekunder kvar. */
 export const PENALTY_WARN_SEC = 10;
-
-/**
- * Bara tidtagaren och OVR får starta och stoppa matchklockan.
- * Övriga roller ser tiden men kan inte styra den.
- */
-export function canControlClock(role: RoleKey | null | undefined): boolean {
-  return role === "tidtagare" || role === "ovr";
-}
 
 export function isBoxRole(role: RoleKey | null | undefined): boolean {
   return role === "boxSekretariat" || role === "boxBortre";

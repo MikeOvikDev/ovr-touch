@@ -1,7 +1,9 @@
+import { canControlClock } from "../matchLogic";
 import { useMatchUi } from "../state/MatchUiContext";
 
 export function ClockModeCard() {
-  const { theme, tab, clockMode, cardStyle, btnBase, dispatch } = useMatchUi();
+  const { theme, tab, clockMode, cardStyle, btnBase, dispatch, state } = useMatchUi();
+  const clockAllowed = canControlClock(state.role);
   return (
     <>
         {tab === "music" && (<div style={cardStyle}>
@@ -19,7 +21,11 @@ export function ClockModeCard() {
                 <button
                   key={o.id}
                   type="button"
-                  onClick={() => dispatch({ type: "set_clock_mode", mode: o.id })}
+                  disabled={!clockAllowed}
+                  onClick={() => {
+                    if (!clockAllowed) return;
+                    dispatch({ type: "set_clock_mode", mode: o.id });
+                  }}
                   style={{
                     ...btnBase,
                     fontSize: 14,
