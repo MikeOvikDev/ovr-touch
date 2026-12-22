@@ -174,5 +174,5 @@ if (process.env.VITEST !== "true" && process.env.OVR_HUB_AUTOSTART !== "0") {
   const store = hubStore();
   runHubRetention(store, Date.now());
   setInterval(() => runHubRetention(store, Date.now()), 60_000);
-  createHubServer(store).listen(port, "127.0.0.1");
+  createHubServer(store).listen(port, process.env.OVR_HUB_HOST ?? "127.0.0.1");
 }
