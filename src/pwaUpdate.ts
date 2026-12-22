@@ -1,10 +1,11 @@
 /** Styr när en väntande service worker får ta över. */
 
-export function canApplyPwaUpdate(clockRunning: boolean, phase: string | undefined): boolean {
-  return !clockRunning || phase === "end";
+export function canApplyPwaUpdate(phase: string | undefined): boolean {
+  const current = phase ?? "prep";
+  return current === "prep" || current === "end";
 }
 
-export function pwaUpdateHint(clockRunning: boolean, phase: string | undefined): string {
-  if (canApplyPwaUpdate(clockRunning, phase)) return "Ny version finns";
-  return "Ny version finns. Uppdatering väntar tills klockan är stoppad eller matchen är avslutad.";
+export function pwaUpdateHint(phase: string | undefined): string {
+  if (canApplyPwaUpdate(phase)) return "Ny version finns";
+  return "Ny version finns. Uppdatering väntar tills matchen inte har startat eller är avslutad.";
 }

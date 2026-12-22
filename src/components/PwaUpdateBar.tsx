@@ -1,26 +1,44 @@
-import { useEffect, useState } from "react";
+import { useSyncExternalStore } from "react";
 import { registerSW } from "virtual:pwa-register";
 import { canApplyPwaUpdate, pwaUpdateHint } from "../pwaUpdate";
 import { useMatchUi } from "../state/MatchUiContext";
 
+let needRefresh = false;
+let updateSW: ((reloadPage?: boolean) => Promise<void>) | null = null;
+const listeners = new Set<() => void>();
+
+function emit(): void {
+  for (const listener of listeners) listener();
+}
+
+if (typeof window !== "undefined") {
+  updateSW = registerSW({
+    immediate: true,
+    onNeedRefresh() {
+      needRefresh = true;
+      emit();
+    },
+  });
+}
+
+function subscribe(listener: () => void): () => void {
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+  };
+}
+
+function getNeedRefresh(): boolean {
+  return needRefresh;
+}
+
 export function PwaUpdateBar() {
-  const { theme, clockRunning, phase, btnBase } = useMatchUi();
-  const [needRefresh, setNeedRefresh] = useState(false);
-  const [updateSW, setUpdateSW] = useState<((reload?: boolean) => Promise<void>) | null>(null);
+  const { theme, phase, btnBase } = useMatchUi();
+  const refresh = useSyncExternalStore(subscribe, getNeedRefresh, () => false);
 
-  useEffect(() => {
-    const update = registerSW({
-      immediate: true,
-      onNeedRefresh() {
-        setNeedRefresh(true);
-      },
-    });
-    setUpdateSW(() => update);
-  }, []);
+  if (!refresh) return null;
 
-  if (!needRefresh) return null;
-
-  const allowed = canApplyPwaUpdate(clockRunning, phase);
+  const allowed = canApplyPwaUpdate(phase);
   return (
     <div
       role="status"
@@ -34,7 +52,7 @@ export function PwaUpdateBar() {
         gap: 8,
       }}
     >
-      <div style={{ fontSize: 14, fontWeight: 700 }}>{pwaUpdateHint(clockRunning, phase)}</div>
+      <div style={{ fontSize: 14, fontWeight: 700 }}>{pwaUpdateHint(phase)}</div>
       <button
         type="button"
         disabled={!allowed}

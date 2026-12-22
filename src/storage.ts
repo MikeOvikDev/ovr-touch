@@ -169,9 +169,9 @@ export async function resetPersistedMatch(): Promise<void> {
       await clearBrokenOriginalAfterQuarantine();
       await clearOutboxForNewMatch();
       await idbPut(STORE_KV, fresh, KV_MATCH_STATE);
-    } catch (error) {
+    } catch {
       persistAllowed = false;
-      setWriteError(describeWriteError(error));
+      setWriteError("Nollställningen misslyckades. Inget sparas förrän sidan laddas om.");
     }
   });
   await whenStorageIdle();
