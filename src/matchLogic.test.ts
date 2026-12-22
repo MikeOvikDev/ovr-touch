@@ -18,6 +18,7 @@ import {
   periodLengthSec,
   periodOrder,
   remainingFromDisplayed,
+  resolvedShotTeam,
   tickActivePenalties,
   tickMatchClock,
   type ActivePenalty,
@@ -166,6 +167,27 @@ describe("mål", () => {
     expect(stats.shotsByPeriod.P1).toEqual({ home: 2, away: 0 });
     expect(stats.shotsByPeriod.P2).toEqual({ home: 0, away: 1 });
     expect(stats.unsyncedCount).toBe(1);
+  });
+
+  it("behåller laget som sparades på skottet när sidinställningen ändras", () => {
+    const events: MatchEvent[] = [
+      {
+        id: "s_saved",
+        type: "shot",
+        team: "away",
+        period: "P1",
+        timeStr: "02:00",
+        side: "bortre",
+        synced: true,
+      },
+    ];
+    const before = computeMatchStats(events, "sekretariat", 3, null);
+    const afterSideChange = computeMatchStats(events, "bortre", 3, null);
+    expect(before.awayShots).toBe(1);
+    expect(before.homeShots).toBe(0);
+    expect(afterSideChange.awayShots).toBe(1);
+    expect(afterSideChange.homeShots).toBe(0);
+    expect(resolvedShotTeam(events[0]!, "bortre", 3, null)).toBe("away");
   });
 });
 

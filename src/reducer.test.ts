@@ -350,6 +350,7 @@ describe("matchReducer", () => {
     const stats = computeMatchStats(state.events, "sekretariat", 3, null);
     expect(stats.homeGoals).toBe(1);
     expect(stats.homeShots).toBe(1);
+    state = matchReducer(state, { type: "choose_role", role: "ovr" });
     state = matchReducer(state, { type: "change_period", period: "P2" });
     expect(state.period).toBe("P2");
     expect(state.clockSec).toBe(20 * 60);
@@ -459,5 +460,62 @@ describe("matchReducer", () => {
     state = matchReducer(state, { type: "undo_last" });
     expect(state.events).toHaveLength(0);
     expect(state.speakerAckedIds).toEqual([]);
+  });
+
+  it("låter tidtagare och OVR starta, stoppa, justera och byta period", () => {
+    for (const role of ["tidtagare", "ovr"] as const) {
+      let state = matchReducer(makeInitialState(), { type: "choose_role", role });
+      state = matchReducer(state, { type: "start_clock" });
+      expect(state.clockRunning).toBe(true);
+      state = matchReducer(state, { type: "stop_clock" });
+      expect(state.clockRunning).toBe(false);
+      state = matchReducer(state, {
+        type: "commit_clock",
+        toSec: 1100,
+        event: {
+          id: "ev_clock_" + role,
+          type: "clock",
+          team: "home",
+          period: "P1",
+          timeStr: "01:40",
+          fromSec: 1200,
+          toSec: 1100,
+          synced: true,
+        },
+      });
+      expect(state.clockSec).toBe(1100);
+      state = matchReducer(state, { type: "change_period", period: "P2" });
+      expect(state.period).toBe("P2");
+    }
+  });
+
+  it("avvisar klockkommandon från speaker och bås", () => {
+    for (const role of ["speaker", "boxSekretariat", "boxBortre"] as const) {
+      let state = matchReducer(makeInitialState(), { type: "choose_role", role: "ovr" });
+      state = matchReducer(state, { type: "start_clock" });
+      state = matchReducer(state, { type: "choose_role", role });
+      const before = state;
+      state = matchReducer(state, { type: "stop_clock" });
+      state = matchReducer(state, { type: "start_clock" });
+      state = matchReducer(state, {
+        type: "commit_clock",
+        toSec: 1000,
+        event: {
+          id: "ev_clock_denied",
+          type: "clock",
+          team: "home",
+          period: "P1",
+          timeStr: "03:20",
+          fromSec: 1200,
+          toSec: 1000,
+          synced: true,
+        },
+      });
+      state = matchReducer(state, { type: "change_period", period: "P2" });
+      expect(state.clockRunning).toBe(true);
+      expect(state.clockSec).toBe(before.clockSec);
+      expect(state.period).toBe("P1");
+      expect(state.events).toEqual(before.events);
+    }
   });
 });

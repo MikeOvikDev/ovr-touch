@@ -265,4 +265,5 @@ describe("uppcaster", () => {
     expect(loaded.value.boxTeam).toBe("away");
     expect(upcastState(savedState({ boxTeam: "sekretariat" })).ok).toBe(false);
   });
+
 });

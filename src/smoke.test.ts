@@ -33,6 +33,7 @@ describe("rök före och efter modularisering", () => {
       synced: true,
     };
     const actions: MatchAction[] = [
+      { type: "choose_role", role: "ovr" },
       {
         type: "start_match",
         event: {

@@ -19,6 +19,7 @@ import {
   type SideKey,
   type TeamKey,
 } from "./matchLogic";
+import { canControlClock } from "./roleUx";
 import { SCHEMA_VERSION, upcastEvent, upcastState } from "./schema";
 import type { CueKey, DemoState, MusicState, PauseState } from "./types";
 
@@ -253,7 +254,11 @@ export function matchReducer(state: DemoState, action: MatchAction): DemoState {
     case "clock_tick": {
       const ticked = tickMatchClock(state.clockSec, state.activePenalties, hockeyRulesFromState(state));
       if (ticked.clockSec === state.clockSec) return state;
-      return { ...state, clockSec: ticked.clockSec, activePenalties: ticked.activePenalties };
+      return {
+        ...state,
+        clockSec: ticked.clockSec,
+        activePenalties: ticked.activePenalties,
+      };
     }
     case "clock_elapsed": {
       const next = applyElapsedClock(
@@ -278,12 +283,14 @@ export function matchReducer(state: DemoState, action: MatchAction): DemoState {
       };
     }
     case "change_period":
+      if (!canControlClock(state.role)) return state;
       return {
         ...state,
         period: action.period,
         clockSec: clockAfterPeriodChange(action.period, periodLengthsFromState(state)),
       };
     case "commit_clock": {
+      if (!canControlClock(state.role)) return state;
       const lengths = periodLengthsFromState(state);
       const maxSec = action.event.period === "OT" ? lengths.otLen : lengths.periodLen;
       const to = Math.max(0, Math.min(maxSec, action.toSec));

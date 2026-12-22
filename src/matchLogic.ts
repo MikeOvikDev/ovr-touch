@@ -589,7 +589,12 @@ export function computeMatchStats(
         shotsByPeriod[ev.period].away += 1;
       }
     } else if (ev.type === "shot") {
-      const team = ev.side ? attackingTeam(ev.side, ev.period, homeDefendsP1, numPeriods, otHomeDefends) : ev.team;
+      const team =
+        ev.team === "home" || ev.team === "away"
+          ? ev.team
+          : ev.side
+            ? attackingTeam(ev.side, ev.period, homeDefendsP1, numPeriods, otHomeDefends)
+            : ev.team;
       if (team === "home") {
         homeShots += 1;
         shotsByPeriod[ev.period].home += 1;
@@ -610,6 +615,7 @@ export function resolvedShotTeam(
   otHomeDefends: SideKey | null
 ): TeamKey {
   if (ev.type === "goal") return ev.team;
+  if (ev.type === "shot" && (ev.team === "home" || ev.team === "away")) return ev.team;
   if (ev.side) {
     return attackingTeam(ev.side, ev.period, homeDefendsP1, numPeriods, otHomeDefends);
   }
