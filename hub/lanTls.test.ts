@@ -7,7 +7,7 @@ describe("LAN-TLS och nyckelskydd", () => {
     const caddy = readFileSync(resolve("Caddyfile"), "utf8");
     expect(caddy.includes("tls {$OVR_TLS_CERT")).toBe(true);
     expect(caddy.includes("handle /api/retention*")).toBe(true);
-    expect(caddy.includes("https://localhost:443")).toBe(true);
+    expect(caddy.includes("\n:443 {")).toBe(true);
     expect(caddy.includes("auto_https off")).toBe(true);
     expect(caddy.includes("respond \"Not found\" 404")).toBe(true);
     expect(caddy.includes("reverse_proxy {$OVR_HUB_UPSTREAM")).toBe(true);
@@ -43,6 +43,7 @@ describe("LAN-TLS och nyckelskydd", () => {
     const script = readFileSync(resolve("scripts/prepare-lan-tls.sh"), "utf8");
     expect(script.includes("https://${lan_ip}:443")).toBe(true);
     expect(script.includes("https://${host_name}.local:443")).toBe(true);
+    expect(script.includes(">/dev/null 2>&1")).toBe(true);
   });
 
   it("certifikatsskriptet skriver ut telefonadressen och inte nyckelinnehåll", () => {

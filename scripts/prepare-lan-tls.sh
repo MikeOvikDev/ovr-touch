@@ -19,6 +19,9 @@ if [[ -z "$lan_ip" ]]; then
   lan_ip="$(ipconfig getifaddr en1 2>/dev/null || true)"
 fi
 if [[ -z "$lan_ip" ]]; then
+  lan_ip="$(hostname -I 2>/dev/null | awk '{print $1}' || true)"
+fi
+if [[ -z "$lan_ip" ]]; then
   echo "Hittade ingen LAN-IP. Sätt OVR_LAN_IP och kör igen." >&2
   exit 1
 fi
@@ -33,10 +36,10 @@ mkdir -p certs
 chmod 700 certs
 
 # Installerar den lokala CA:n i MacBookens förtroendelager. Nyckeln lämnar inte datorn.
-mkcert -install >/dev/null
+mkcert -install >/dev/null 2>&1
 
 mkcert -cert-file certs/lan.pem -key-file certs/lan-key.pem \
-  "$lan_ip" "${host_name}.local" localhost 127.0.0.1 >/dev/null
+  "$lan_ip" "${host_name}.local" localhost 127.0.0.1 >/dev/null 2>&1
 chmod 600 certs/lan-key.pem
 chmod 644 certs/lan.pem
 
