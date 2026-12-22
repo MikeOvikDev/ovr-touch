@@ -51,8 +51,19 @@ import {
   type TeamKey,
 } from "../matchLogic";
 import { matchReducer, type MatchAction } from "../reducer";
+import { clearClockRecoveryOnReset, recoveryRoleOnChoose } from "./clockRecovery";
 import { syncStateRef } from "./syncStateRef";
-import { loadMatch, newEventId, nowHHMM, saveState, shuffledList, tabForRole } from "../storage";
+import {
+  getStorageWriteError,
+  loadMatch,
+  newEventId,
+  nowHHMM,
+  resetPersistedMatch,
+  saveState,
+  shuffledList,
+  subscribeStorageWriteError,
+  tabForRole,
+} from "../storage";
 import type { CueKey, DemoState, MusicState, PauseState, TabKey } from "../types";
 
 function actionWritesMatchEvent(action: MatchAction): boolean {
@@ -130,7 +141,8 @@ export function useMatchApp(recordedAtNow: () => string = () => new Date().toISO
     if (recoveryPendingRef.current) {
       if (action.type === "choose_role") {
         applyAction(action);
-        if (canControlClock(action.role)) logRecoveryStop(action.role);
+        const recoveryRole = recoveryRoleOnChoose(recoveryPendingRef.current, action.role);
+        if (recoveryRole) logRecoveryStop(recoveryRole);
         return;
       }
       const role = stateRef.current.role;
@@ -146,6 +158,7 @@ export function useMatchApp(recordedAtNow: () => string = () => new Date().toISO
   const [tab, setTab] = useState<TabKey>(() => tabForRole(boot.state.role));
   const [clockRunning, setClockRunningState] = useState<boolean>(false);
   const loadError = boot.error;
+  const [writeError, setWriteError] = useState<string | null>(() => getStorageWriteError());
   const clockRunningRef = useRef(false);
   const [clockAnchor, setClockAnchor] = useState<ClockAnchor>(() =>
     createAnchor(boot.state.clockSec, defaultMonotonicMs(), false)
@@ -157,6 +170,8 @@ export function useMatchApp(recordedAtNow: () => string = () => new Date().toISO
   const lastLoggedElapsedRef = useRef<number | null>(null);
   const wakeLockRef = useRef<WakeLockHandle | null>(null);
   const [wakeLockMethod, setWakeLockMethod] = useState<string>("none");
+
+  useEffect(() => subscribeStorageWriteError(() => setWriteError(getStorageWriteError())), []);
 
   useLayoutEffect(() => {
     stateRef.current = state;
@@ -973,6 +988,9 @@ export function useMatchApp(recordedAtNow: () => string = () => new Date().toISO
     setGoalTeam(null);
     setPenTeam(null);
     setEditingId(null);
+    const clearedRecovery = clearClockRecoveryOnReset();
+    recoveryPendingRef.current = clearedRecovery.pending;
+    setClockRecoveryWarning(clearedRecovery.warning);
     const fresh = makeInitialState();
     dispatch({ type: "reset" });
     persistRef.current = true;
@@ -984,6 +1002,7 @@ export function useMatchApp(recordedAtNow: () => string = () => new Date().toISO
     setDisplayClockSec(fresh.clockSec);
     simulatedClockRef.current = new SimulatedClockAdapter(fresh.clockSec);
     manualClockRef.current = new ManualClockAdapter(fresh.clockSec);
+    void resetPersistedMatch();
     setTab("intro");
   }
 
@@ -1068,6 +1087,7 @@ export function useMatchApp(recordedAtNow: () => string = () => new Date().toISO
   return {
     theme,
     loadError,
+    writeError,
     clockRecoveryWarning,
     inMatch,
     clockBarBg,
