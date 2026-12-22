@@ -215,4 +215,35 @@ describe("karantän vid ogiltig migrering", () => {
     expect(getStorageNotice()).toContain("karantän");
     expect(localStorage.getItem(STORAGE_KEY)).not.toBeNull();
   });
+
+  it("karantänmärker post med ogiltig schemaversion och lämnar originalet", async () => {
+    const raw = JSON.stringify({ ...makeInitialState(), schemaversion: 99 });
+    localStorage.setItem(STORAGE_KEY, raw);
+    const result = await loadOrMigrateState();
+    expect(result.quarantined).toBe(true);
+    expect(localStorage.getItem(STORAGE_KEY)).toBe(raw);
+    expect(await idbGet(STORE_KV, KV_MATCH_STATE)).toBeUndefined();
+  });
+
+  it("karantänmärker händelse utan synced och fyller inte i värdet", async () => {
+    const raw = JSON.stringify({
+      ...makeInitialState(),
+      events: [{ id: "ev_x", type: "timeout", team: "home", period: "P1", timeStr: "00:10" }],
+    });
+    localStorage.setItem(STORAGE_KEY, raw);
+    const result = await loadOrMigrateState();
+    expect(result.quarantined).toBe(true);
+    expect(result.state.events).toEqual([]);
+    expect(localStorage.getItem(STORAGE_KEY)).toBe(raw);
+  });
+
+  it("sparar inte över originalet efter misslyckad inläsning", async () => {
+    const raw = "{trasig";
+    localStorage.setItem(STORAGE_KEY, raw);
+    await initStorage();
+    saveState(makeInitialState());
+    await whenStorageIdle();
+    expect(localStorage.getItem(STORAGE_KEY)).toBe(raw);
+    expect(await idbGet(STORE_KV, KV_MATCH_STATE)).toBeUndefined();
+  });
 });

@@ -32,7 +32,7 @@ describe("validateStoredState", () => {
     };
     const result = validateStoredState(raw);
     expect(result.ok).toBe(false);
-    if (!result.ok) expect(result.reason).toMatch(/lag/);
+    if (!result.ok) expect(result.reason).toMatch(/händelser/);
   });
 
   it("avvisar post där en händelse skulle ha filtrerats bort", () => {
@@ -43,6 +43,34 @@ describe("validateStoredState", () => {
         { type: "goal", team: "home", period: "P1", timeStr: "00:11", synced: true },
       ],
     };
+    expect(validateStoredState(raw).ok).toBe(false);
+  });
+
+  it("avvisar händelse utan synced i stället för att fylla i true", () => {
+    const raw = {
+      ...makeInitialState(),
+      events: [{ id: "ev_x", type: "timeout", team: "home", period: "P1", timeStr: "00:10" }],
+    };
+    expect(validateStoredState(raw).ok).toBe(false);
+  });
+
+  it("avvisar händelse utan tid i stället för att fylla i 00:00", () => {
+    const raw = {
+      ...makeInitialState(),
+      events: [{ id: "ev_x", type: "timeout", team: "home", period: "P1", synced: true }],
+    };
+    expect(validateStoredState(raw).ok).toBe(false);
+  });
+
+  it("avvisar ogiltig schemaversion som inte är ett heltal i intervallet", () => {
+    expect(validateStoredState({ ...makeInitialState(), schemaversion: 1.5 }).ok).toBe(false);
+    expect(validateStoredState({ ...makeInitialState(), schemaversion: -1 }).ok).toBe(false);
+    expect(validateStoredState({ ...makeInitialState(), schemaversion: 99 }).ok).toBe(false);
+  });
+
+  it("avvisar ofullständigt läge utan laguppställning", () => {
+    const raw = { ...makeInitialState() } as Record<string, unknown>;
+    delete raw.homeLineup;
     expect(validateStoredState(raw).ok).toBe(false);
   });
 });

@@ -36,6 +36,7 @@ export const migrationTestHooks = {
 
 function readLocalStorage(): Storage | null {
   try {
+    if (typeof window !== "undefined" && window.localStorage) return window.localStorage;
     if (typeof localStorage !== "undefined") return localStorage;
   } catch {
     return null;
@@ -69,6 +70,11 @@ async function quarantineAndKeep(input: {
 }): Promise<MigrationResult> {
   try {
     await quarantineRaw(input);
+    try {
+      readLocalStorage()?.setItem(STORAGE_KEY + "_quarantine", input.raw);
+    } catch {
+      // IndexedDB-karantänen är den primära kopian. Originalnyckeln lämnas orörd.
+    }
     const idbState = await readValidIdbState();
     return {
       state: idbState ?? memoryFallback(),
@@ -91,9 +97,14 @@ async function commitVerifiedMigration(state: DemoState, storage: Storage | null
   const staged = await idbGet<unknown>(STORE_KV, KV_MIGRATION_STAGING);
   if (!migratedStateMatches(state, staged)) return false;
 
+  const previous = await idbGet<unknown>(STORE_KV, KV_MATCH_STATE);
   await idbPut(STORE_KV, state, KV_MATCH_STATE);
   const readBack = await migrationTestHooks.readMatchState();
-  if (!migratedStateMatches(state, readBack)) return false;
+  if (!migratedStateMatches(state, readBack)) {
+    if (previous === undefined) await idbDelete(STORE_KV, KV_MATCH_STATE);
+    else await idbPut(STORE_KV, previous, KV_MATCH_STATE);
+    return false;
+  }
 
   await reconcileOutboxWithEvents(state.events, protocolSealFromState(state));
   await idbPut(STORE_META, true, META_MIGRATED);

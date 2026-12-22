@@ -1,65 +1,64 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { STORAGE_KEY, makeInitialState } from "./demoData";
-import { QUARANTINE_KEY, loadMatch, saveState } from "./storage";
-
-function memoryStorage() {
-  const data = new Map<string, string>();
-  return {
-    getItem(key: string) {
-      return data.has(key) ? data.get(key)! : null;
-    },
-    setItem(key: string, value: string) {
-      data.set(key, value);
-    },
-    removeItem(key: string) {
-      data.delete(key);
-    },
-  };
-}
+import { KV_MATCH_STATE, STORE_KV, idbGet } from "./idb";
+import { listQuarantine } from "./quarantine";
+import {
+  QUARANTINE_KEY,
+  forgetStorageCacheForTests,
+  initStorage,
+  loadMatch,
+  resetStorageForTests,
+  saveState,
+  whenStorageIdle,
+} from "./storage";
 
 describe("lagring", () => {
-  beforeEach(() => {
-    const localStorage = memoryStorage();
-    Object.defineProperty(globalThis, "window", {
-      value: { localStorage },
-      configurable: true,
-    });
+  beforeEach(async () => {
+    await resetStorageForTests();
   });
 
-  it("skriver inte över originalet när JSON är korrupt", () => {
+  it("skriver inte över originalet när JSON är korrupt", async () => {
     const broken = "{inte json";
-    window.localStorage.setItem(STORAGE_KEY, broken);
+    localStorage.setItem(STORAGE_KEY, broken);
+    await initStorage();
     const loaded = loadMatch();
     expect(loaded.persist).toBe(false);
     expect(loaded.error).toMatch(/karantän/);
-    expect(window.localStorage.getItem(STORAGE_KEY)).toBe(broken);
-    expect(window.localStorage.getItem(QUARANTINE_KEY)).toBe(broken);
+    expect(localStorage.getItem(STORAGE_KEY)).toBe(broken);
+    expect(localStorage.getItem(QUARANTINE_KEY)).toBe(broken);
     expect(loaded.state.events).toEqual([]);
+    saveState(makeInitialState());
+    await whenStorageIdle();
+    expect(localStorage.getItem(STORAGE_KEY)).toBe(broken);
+    expect(await idbGet(STORE_KV, KV_MATCH_STATE)).toBeUndefined();
   });
 
-  it("skriver inte över originalet när migreringen misslyckas", () => {
+  it("skriver inte över originalet när migreringen misslyckas", async () => {
     const raw = JSON.stringify({
       period: "P1",
       clockSec: 1200,
       events: [{ id: "ev_x", type: "goal", period: "P1", timeStr: "01:00", synced: true }],
     });
-    window.localStorage.setItem(STORAGE_KEY, raw);
+    localStorage.setItem(STORAGE_KEY, raw);
+    await initStorage();
     const loaded = loadMatch();
     expect(loaded.persist).toBe(false);
-    expect(window.localStorage.getItem(STORAGE_KEY)).toBe(raw);
-    expect(window.localStorage.getItem(QUARANTINE_KEY)).toBe(raw);
+    expect(localStorage.getItem(STORAGE_KEY)).toBe(raw);
+    expect(localStorage.getItem(QUARANTINE_KEY)).toBe(raw);
+    expect((await listQuarantine())[0]?.raw).toBe(raw);
   });
 
-  it("skriver inte över originalet när version 2 saknar ett krävt fält", () => {
+  it("skriver inte över originalet när version 2 saknar ett krävt fält", async () => {
     const raw = JSON.stringify({ ...makeInitialState(), otSkaters: undefined });
-    window.localStorage.setItem(STORAGE_KEY, raw);
+    localStorage.setItem(STORAGE_KEY, raw);
+    await initStorage();
     const loaded = loadMatch();
     expect(loaded.persist).toBe(false);
-    expect(window.localStorage.getItem(STORAGE_KEY)).toBe(raw);
-    expect(window.localStorage.getItem(QUARANTINE_KEY)).toBe(raw);
+    expect(localStorage.getItem(STORAGE_KEY)).toBe(raw);
+    expect(localStorage.getItem(QUARANTINE_KEY)).toBe(raw);
   });
 
-  it("migrerar ett v1-läge med penSnapshot och laddar om det utan karantän", () => {
+  it("migrerar ett v1-läge med penSnapshot och laddar om det utan karantän", async () => {
     const base = makeInitialState();
     const v1 = {
       schemaversion: 1,
@@ -100,21 +99,25 @@ describe("lagring", () => {
       offlineSim: false,
       lastSyncText: "Ej skickad ännu (demo)",
     };
-    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(v1));
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(v1));
+    await initStorage();
     const first = loadMatch();
     expect(first.persist).toBe(true);
     expect(first.error).toBeNull();
     expect(first.state.schemaversion).toBe(2);
     expect(first.state.events[0]?.penSnapshot?.[0]?.serving).toBe(true);
     saveState(first.state);
+    await whenStorageIdle();
+    await forgetStorageCacheForTests();
+    await initStorage();
     const second = loadMatch();
     expect(second.persist).toBe(true);
     expect(second.error).toBeNull();
-    expect(window.localStorage.getItem(QUARANTINE_KEY)).toBeNull();
+    expect(localStorage.getItem(QUARANTINE_KEY)).toBeNull();
     expect(second.state.events[0]?.penSnapshot?.[0]?.serving).toBe(true);
   });
 
-  it("lägger en sparad klockkorrigering utan actorRole eller recordedAt i karantän", () => {
+  it("lägger en sparad klockkorrigering utan actorRole eller recordedAt i karantän", async () => {
     const base = makeInitialState();
     const correction = {
       id: "ev_correct",
@@ -133,29 +136,33 @@ describe("lagring", () => {
       ...base,
       events: [correction],
     });
-    window.localStorage.setItem(STORAGE_KEY, missingRole);
+    localStorage.setItem(STORAGE_KEY, missingRole);
+    await initStorage();
     const withoutRole = loadMatch();
     expect(withoutRole.persist).toBe(false);
     expect(withoutRole.error).toMatch(/karantän/);
-    expect(window.localStorage.getItem(STORAGE_KEY)).toBe(missingRole);
-    expect(window.localStorage.getItem(QUARANTINE_KEY)).toBe(missingRole);
+    expect(localStorage.getItem(STORAGE_KEY)).toBe(missingRole);
+    expect(localStorage.getItem(QUARANTINE_KEY)).toBe(missingRole);
 
+    await resetStorageForTests();
     const missingRecordedAt = JSON.stringify({
       ...base,
       events: [{ ...correction, actorRole: "tidtagare" }],
     });
-    window.localStorage.setItem(STORAGE_KEY, missingRecordedAt);
-    window.localStorage.removeItem(QUARANTINE_KEY);
+    localStorage.setItem(STORAGE_KEY, missingRecordedAt);
+    await initStorage();
     const withoutRecordedAt = loadMatch();
     expect(withoutRecordedAt.persist).toBe(false);
     expect(withoutRecordedAt.error).toMatch(/karantän/);
-    expect(window.localStorage.getItem(STORAGE_KEY)).toBe(missingRecordedAt);
-    expect(window.localStorage.getItem(QUARANTINE_KEY)).toBe(missingRecordedAt);
+    expect(localStorage.getItem(STORAGE_KEY)).toBe(missingRecordedAt);
+    expect(localStorage.getItem(QUARANTINE_KEY)).toBe(missingRecordedAt);
   });
 
-  it("sparar bara när inläsningen lyckats", () => {
+  it("sparar bara när inläsningen lyckats", async () => {
+    await initStorage();
     const fresh = makeInitialState();
     saveState(fresh);
+    await whenStorageIdle();
     const loaded = loadMatch();
     expect(loaded.persist).toBe(true);
     expect(loaded.state.schemaversion).toBe(fresh.schemaversion);
