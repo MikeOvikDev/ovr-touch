@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { deriveAnnouncements, serializeQueue } from "./announcements";
 import { createMatch } from "./createMatch";
 import { findForbiddenHits, loadForbiddenTeamNames } from "./forbiddenNames";
-import { projectMatch } from "./projection";
+import { projectMatch, shootoutWinner } from "./projection";
 import {
   clientMustPurge,
   hubMustPurge,
@@ -738,7 +738,9 @@ describe("spec 7.2 tester", () => {
     const roots = [
       resolve("seed-matches.json"),
       resolve("src/demoData.ts"),
+      resolve("src/domain/testFixtures.ts"),
       resolve("golden"),
+      resolve("hub"),
     ];
     const files: string[] = [];
     const walk = (path: string) => {
@@ -761,10 +763,15 @@ describe("spec 7.2 tester", () => {
         const full = join(path, entry);
         const st = statSync(full);
         if (st.isDirectory()) walkTests(full);
-        else if (entry.endsWith(".test.ts")) testFiles.push(full);
+        else if (entry.endsWith(".test.ts") || entry.endsWith(".test.tsx")) testFiles.push(full);
       }
     };
     walkTests(resolve("src"));
+    try {
+      walkTests(resolve("hub"));
+    } catch {
+      // hub/ finns först i senare PR.
+    }
     const hits: string[] = [];
     for (const file of [...files, ...testFiles]) {
       if (file.endsWith("pilotSpec.test.ts")) {
@@ -929,6 +936,113 @@ describe("spec 6.4 gallring", () => {
         signedPurgeSignal: false,
       })
     ).toBe(false);
+  });
+});
+
+describe("P7 granskningsvillkor", () => {
+  it("P7-1 sudden death ger ingen vinnare mitt i en omgång", () => {
+    const attempts = [
+      { eventId: "a1", team: "home" as const, round: 1, playerNo: 9, goalieNo: 35, result: "goal" as const },
+      { eventId: "a2", team: "away" as const, round: 1, playerNo: 10, goalieNo: 1, result: "miss" as const },
+      { eventId: "a3", team: "home" as const, round: 2, playerNo: 8, goalieNo: 35, result: "goal" as const },
+      { eventId: "a4", team: "away" as const, round: 2, playerNo: 11, goalieNo: 1, result: "miss" as const },
+      { eventId: "a5", team: "home" as const, round: 3, playerNo: 7, goalieNo: 35, result: "miss" as const },
+      { eventId: "a6", team: "away" as const, round: 3, playerNo: 12, goalieNo: 1, result: "miss" as const },
+      { eventId: "a7", team: "home" as const, round: 4, playerNo: 6, goalieNo: 35, result: "goal" as const },
+    ];
+    expect(shootoutWinner(attempts, 3, true)).toBeNull();
+    const paired = [
+      ...attempts,
+      { eventId: "a8", team: "away" as const, round: 4, playerNo: 13, goalieNo: 1, result: "miss" as const },
+    ];
+    expect(shootoutWinner(paired, 3, true)).toBe("home");
+  });
+
+  it("P7-2 match_end avvisas efter tidig period och vid oavgjord OT med straffläggning", () => {
+    resetFixtureSeq();
+    const early = [
+      ev({ id: "e-ready", type: "match_ready", actorRole: "ovr" }),
+      ev({ id: "st", type: "clock", clockKind: "start", actorRole: "tidtagare", remainingSec: 10, period: "P1" }),
+      ev({ id: "sp", type: "clock", clockKind: "stop", actorRole: "tidtagare", remainingSec: 0, period: "P1" }),
+    ];
+    const endEarly = ev({
+      id: "end-early",
+      type: "match_end",
+      actorRole: "ovr",
+      decidedBy: "regulation",
+      finalScore: { home: 1, away: 0 },
+    });
+    const earlyResult = validateEvent(endEarly, ctxFor(early, "ovr"));
+    expect(earlyResult.ok).toBe(false);
+
+    resetFixtureSeq();
+    const otTie = [
+      ev({ id: "e-ready", type: "match_ready", actorRole: "ovr" }),
+      ev({ id: "st", type: "clock", clockKind: "start", actorRole: "tidtagare", remainingSec: 10, period: "OT" }),
+      ev({ id: "sp", type: "clock", clockKind: "stop", actorRole: "tidtagare", remainingSec: 0, period: "OT" }),
+    ];
+    const endOt = ev({
+      id: "end-ot",
+      type: "match_end",
+      actorRole: "ovr",
+      decidedBy: "overtime",
+      finalScore: { home: 0, away: 0 },
+    });
+    const otResult = validateEvent(endOt, ctxFor(otTie, "ovr"));
+    expect(otResult.ok).toBe(false);
+    if (!otResult.ok) expect(otResult.code).toBe("ERR_NO_WINNER");
+  });
+
+  it("P7-3 avvisar okänt fält, ogiltig offenceCode i patch och ogiltig kind", () => {
+    const log = baseReadyLog();
+    const unknown = { ...ev({ id: "e-unk", type: "shot", actorRole: "ovr", team: "home", period: "P1", timeStr: "00:10" }), extra: "x" };
+    const unknownResult = validateEvent(unknown as PilotEvent, ctxFor(log, "ovr"));
+    expect(unknownResult.ok).toBe(false);
+
+    const badPatch = ev({
+      id: "e-am",
+      type: "amend",
+      actorRole: "ovr",
+      correctsEventId: "e-ready",
+      reasonCode: "ENTRY_ERROR",
+      duringRunningClock: true,
+      patch: { offenceCode: "NOT_A_CODE" as never },
+    });
+    const patchResult = validateEvent(badPatch, ctxFor(log, "ovr"));
+    expect(patchResult.ok).toBe(false);
+
+    const badKind = ev({
+      id: "e-kind",
+      type: "announcement_trigger",
+      actorRole: "tidtagare",
+      kind: "nope" as never,
+    });
+    const kindCtx = ctxFor(log, "tidtagare");
+    kindCtx.meta = { ...readyMeta(), clockInput: "manual" };
+    const kindResult = validateEvent(badKind, kindCtx);
+    expect(kindResult.ok).toBe(false);
+  });
+
+  it("P7-4 klocka och rättelse spärras i FORBEREDELSE", () => {
+    resetFixtureSeq();
+    const prep: PilotEvent[] = [];
+    const tick = ev({
+      id: "tick",
+      type: "clock",
+      clockKind: "tick",
+      actorRole: "tidtagare",
+      remainingSec: 1200,
+    });
+    expect(validateEvent(tick, ctxFor(prep, "tidtagare")).ok).toBe(false);
+    const amend = ev({
+      id: "am",
+      type: "amend",
+      actorRole: "ovr",
+      correctsEventId: "missing",
+      reasonCode: "ENTRY_ERROR",
+      duringRunningClock: false,
+    });
+    expect(validateEvent(amend, ctxFor(prep, "ovr")).ok).toBe(false);
   });
 });
 

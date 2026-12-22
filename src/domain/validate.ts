@@ -32,11 +32,81 @@ function deny(code: HubErrorCode, message: string): ValidationResult {
   return { ok: false, code, message };
 }
 
+const ALLOWED_EVENT_KEYS = new Set([
+  "id",
+  "matchId",
+  "schemaversion",
+  "hubSeq",
+  "deviceId",
+  "deviceSeq",
+  "actorRole",
+  "actorPseudonym",
+  "unverifiedRole",
+  "recordedAt",
+  "type",
+  "team",
+  "period",
+  "timeStr",
+  "playerNo",
+  "assist1",
+  "assist2",
+  "gs",
+  "eng",
+  "minutes",
+  "offenceCode",
+  "offsetting",
+  "part",
+  "linkedPenaltyId",
+  "side",
+  "clockKind",
+  "clockSource",
+  "fromSec",
+  "toSec",
+  "remainingSec",
+  "correctsEventId",
+  "reason",
+  "reserve",
+  "hallInfoVersion",
+  "reasonCode",
+  "finalScore",
+  "decidedBy",
+  "kind",
+  "scope",
+  "announcementKey",
+  "onBehalfOf",
+  "patch",
+  "duringRunningClock",
+  "clockStopEventId",
+  "inputOpenedAfterHubSeq",
+  "rounds",
+  "round",
+  "goalieNo",
+  "result",
+  "nextPeriod",
+  "prev_hash",
+  "hash",
+]);
+
+const ANNOUNCEMENT_KINDS = new Set(["full_strength", "one_minute_left", "pp_goal"]);
+
 function hasFreeText(event: PilotEvent): boolean {
-  const raw = event as unknown as { note?: unknown; offence?: unknown };
+  const raw = event as unknown as Record<string, unknown>;
   if (typeof raw.note === "string" && raw.note.length > 0) return true;
   if (typeof raw.offence === "string" && raw.offence.length > 0) return true;
+  if (event.patch) {
+    const patch = event.patch as unknown as Record<string, unknown>;
+    if (typeof patch.note === "string" || typeof patch.offence === "string" || typeof patch.name === "string") {
+      return true;
+    }
+  }
   return false;
+}
+
+function unknownTopLevelField(event: PilotEvent): string | null {
+  for (const key of Object.keys(event)) {
+    if (!ALLOWED_EVENT_KEYS.has(key)) return key;
+  }
+  return null;
 }
 
 function clockRoleOk(event: PilotEvent, sessionRole: PilotRole): boolean {
@@ -75,6 +145,8 @@ export function validateEvent(event: PilotEvent, ctx: ValidationContext): Valida
   if (event.actorRole !== ctx.sessionRole) return deny("ERR_ROLE", "actorRole matchar inte sessionen.");
   if (event.actorPseudonym !== ctx.sessionPseudonym) return deny("ERR_ROLE", "pseudonym matchar inte sessionen.");
   if (hasFreeText(event)) return deny("ERR_FREETEXT", "Fritext är inte tillåten i loggen.");
+  const unknown = unknownTopLevelField(event);
+  if (unknown) return deny("ERR_SCHEMA", "Okänt fält: " + unknown);
   if (isReadOnlyRole(ctx.sessionRole)) return deny("ERR_ROLE", "Rollen får bara läsa.");
 
   if (ctx.recoveryPending) {
@@ -87,6 +159,9 @@ export function validateEvent(event: PilotEvent, ctx: ValidationContext): Valida
 
   if (event.type === "clock") {
     if (!clockRoleOk(event, ctx.sessionRole)) return deny("ERR_ROLE", "Klockhändelse kräver tidtagare eller reserv.");
+    if (mode === "FORBEREDELSE" || mode === "AVSLUTAD") {
+      return deny("ERR_INVALID_STATE", "Klockhändelser är spärrade i detta läge.");
+    }
     if (mode === "SHOOTOUT" && event.clockKind !== "correct") {
       return deny("ERR_INVALID_STATE", "Klockan är låst i straffläggning.");
     }
@@ -144,6 +219,9 @@ export function validateEvent(event: PilotEvent, ctx: ValidationContext): Valida
     if (mode !== "KLOCKAN_GAR" && mode !== "KLOCKAN_STOPPAD") {
       return deny("ERR_INVALID_STATE", "Utrop bara under match.");
     }
+    if (!event.kind || !ANNOUNCEMENT_KINDS.has(event.kind)) {
+      return deny("ERR_SCHEMA", "Ogiltig announcement kind.");
+    }
     return { ok: true };
   }
 
@@ -159,6 +237,7 @@ export function validateEvent(event: PilotEvent, ctx: ValidationContext): Valida
 
   if (event.type === "amend" || event.type === "void") {
     if (ctx.sessionRole !== "ovr") return deny("ERR_ROLE", "Bara sekreteraren rättar matchhändelser.");
+    if (mode === "FORBEREDELSE") return deny("ERR_INVALID_STATE", "Rättelse tillåts inte i förberedelse.");
     if (!event.correctsEventId || !isCorrectionReason(event.reasonCode)) {
       return deny("ERR_SCHEMA", "correctsEventId och reasonCode krävs.");
     }
@@ -172,6 +251,9 @@ export function validateEvent(event: PilotEvent, ctx: ValidationContext): Valida
         if (!(AMEND_PATCH_FIELDS as readonly string[]).includes(key) && key !== "offsetting" && key !== "result" && key !== "round" && key !== "goalieNo") {
           return deny("ERR_SCHEMA", "patch innehåller otillåtet fält.");
         }
+      }
+      if (event.patch.offenceCode !== undefined && !isOffenceCode(event.patch.offenceCode)) {
+        return deny("ERR_SCHEMA", "Ogiltig offenceCode i patch.");
       }
     }
     if (mode === "KLOCKAN_GAR" && event.duringRunningClock !== true) {
@@ -239,8 +321,14 @@ export function validateEvent(event: PilotEvent, ctx: ValidationContext): Valida
     if (ctx.projection.remainingSec !== 0) return deny("ERR_INVALID_STATE", "Perioden är inte slut.");
     const last = lastRegulationPeriod(ctx.projection.rules);
     const tied = ctx.projection.score.home === ctx.projection.score.away;
+    if (ctx.projection.period !== last && ctx.projection.period !== "OT") {
+      return deny("ERR_INVALID_STATE", "Matchen kan inte avslutas efter en tidigare period.");
+    }
     if (ctx.projection.period === last && tied && ctx.projection.rules.overtimeEnabled) {
       return deny("ERR_INVALID_STATE", "Oavgjort kräver förlängning.");
+    }
+    if (ctx.projection.period === "OT" && tied && ctx.projection.rules.shootoutEnabled) {
+      return deny("ERR_NO_WINNER", "Oavgjord förlängning kräver straffläggning.");
     }
     return { ok: true };
   }
