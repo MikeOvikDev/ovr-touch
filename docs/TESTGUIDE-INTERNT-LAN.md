@@ -17,6 +17,16 @@ Testet är ett internt demoläge. Live-läget är tekniskt spärrat. Hubben och 
 
 `~/ovr-touch-hub-data` ska vara undantagen från Time Machine, som `INSTALL.md` beskriver.
 
+Undanta också katalogen och repots `certs/` från iCloud Drive, Dropbox, OneDrive, Google Drive och annan molnsynk. Lägg dem inte i Skrivbord, Dokument eller en synkad mapp. Kontrollera de verkliga sökvägarna:
+
+```bash
+repo="$(pwd -P)"
+data="$(cd "$HOME/ovr-touch-hub-data" && pwd -P)"
+printf '%s\n%s\n' "$data" "$repo/certs"
+```
+
+Ingen av raderna får börja med `$HOME/Library/Mobile Documents`, `$HOME/Library/CloudStorage`, `$HOME/Dropbox`, `$HOME/Documents` eller `$HOME/Desktop` om de mapparna synkas. Om repot ligger i en synkad mapp, klona det till exempel till `$HOME/src/ovr-touch` innan testet.
+
 ## 1. Installation på MacBooken
 
 Gör stegen i den här ordningen på MacBook Pro 2019 (Intel).
@@ -162,7 +172,13 @@ find "$OVR_HOST_DATA_DIR" \( -name '*.db' -o -name '*.db-wal' -o -name '*.db-shm
    - iPhone Safari: Inställningar > Safari > Avancerat > Webbplatsdata. Ta bort posten för MacBookens adress. Ta också bort den installerade profilen om testet är slut: Inställningar > Allmänt > VPN och enhetshantering.
    - Android Chrome: Inställningar > Webbplatsinställningar eller låsikonen i adressfältet > Behörigheter / Data. Rensa lagrad data för adressen. Ta bort CA-certifikatet under Säkerhet > Kryptering och autentiseringsuppgifter > Betrodda autentiseringsuppgifter > Användare, om testet är slut.
 
-4. Lämna inga certifikatnycklar i chatt, logg eller repo.
+4. Rensa certifikaten efter testet. Kommandot tar bort hela `certs/`, inklusive den privata nyckeln. Skriv inte ut innehållet.
+
+```bash
+rm -rf certs
+```
+
+5. Lämna inga certifikatnycklar i chatt, logg eller repo.
 
 ## Påminnelse
 
