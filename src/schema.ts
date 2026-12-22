@@ -497,6 +497,13 @@ export function upcastState(raw: unknown): UpcastResult<DemoState> {
     }
     state.speakerAckedIds = raw.speakerAckedIds;
   }
+  if (raw.boxTeam !== undefined && raw.boxTeam !== null) {
+    const boxTeam = asTeam(raw.boxTeam);
+    if (!boxTeam) return fail("Ogiltigt lag för båset", raw, "boxTeam");
+    state.boxTeam = boxTeam;
+  } else if (raw.boxTeam === null) {
+    state.boxTeam = null;
+  }
 
   if (version.value >= 2) {
     if (raw.otSkaters !== 3 && raw.otSkaters !== 4) return fail("Matchläget saknar giltig övertidsnumerär", raw, "otSkaters");

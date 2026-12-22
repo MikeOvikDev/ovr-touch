@@ -145,5 +145,6 @@ export function makeInitialState(): DemoState {
     otSkaters: 3,
     clockInput: "simulated",
     speakerAckedIds: [],
+    boxTeam: null,
   };
 }

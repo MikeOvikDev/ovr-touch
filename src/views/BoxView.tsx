@@ -2,42 +2,73 @@ import {
   SIDE_LABELS,
   TEAM_NAMES,
   attackingTeam,
-  defendingTeam,
   formatClock,
   sideForRole,
+  type TeamKey,
 } from "../matchLogic";
 import { isPenaltyExpiringSoon, penaltiesForBox } from "../roleUx";
 import { useMatchUi } from "../state/MatchUiContext";
 
 export function BoxView() {
-  const { theme, state, tab, numPeriods, homeDefendsP1, otHomeDefends, stats, addShotOnSide, removeShotOnSide, shotsAgainstSide, cardStyle, btnBase, homeAccent, awayAccent } = useMatchUi();
+  const { theme, state, tab, numPeriods, homeDefendsP1, otHomeDefends, stats, addShotOnSide, removeShotOnSide, shotsAgainstSide, patchState, cardStyle, btnBase, homeAccent, awayAccent } = useMatchUi();
   return (
     <>
         {tab === "box" && (() => {
           const side = sideForRole(state.role ?? "boxSekretariat") ?? "sekretariat";
           const attacker = attackingTeam(side, state.period, homeDefendsP1, numPeriods, otHomeDefends);
-          const defender = defendingTeam(side, state.period, homeDefendsP1, numPeriods, otHomeDefends);
           const accent = attacker === "home" ? homeAccent : awayAccent;
           const sideShots = shotsAgainstSide(side);
           const periodShots = shotsAgainstSide(side, state.period);
           const matchOpen = (state.phase ?? "prep") === "match";
-          const ownPenalties = penaltiesForBox(
-            state.activePenalties,
-            state.role,
-            state.period,
-            homeDefendsP1,
-            numPeriods,
-            otHomeDefends
-          );
+          const boxTeam = state.boxTeam === "home" || state.boxTeam === "away" ? state.boxTeam : null;
+          const ownPenalties = penaltiesForBox(state.activePenalties, boxTeam);
           const expiring = ownPenalties.filter((pen) => isPenaltyExpiringSoon(pen.remainingSec));
+
+          if (!boxTeam) {
+            return (
+              <div style={cardStyle}>
+                <div style={{ fontSize: 13, fontWeight: 700, color: theme.text.secondary }}>UTVISNINGSBÅSANSVARIG</div>
+                <div style={{ fontSize: 20, fontWeight: 700, margin: "4px 0 8px" }}>{SIDE_LABELS[side]}</div>
+                <div style={{ fontSize: 15, lineHeight: 1.45, marginBottom: 12 }}>
+                  Välj vilket lag ditt bås tar emot. Lagen byter sida mellan perioderna, men båset följer laget hela matchen.
+                </div>
+                <div style={{ display: "grid", gridTemplateColumns: "1fr", gap: 10 }}>
+                  {(["home", "away"] as TeamKey[]).map((team) => (
+                    <button
+                      key={team}
+                      type="button"
+                      onClick={() => patchState({ boxTeam: team })}
+                      style={{
+                        ...btnBase,
+                        minHeight: 64,
+                        fontSize: 18,
+                        fontWeight: 700,
+                        borderLeft: "6px solid " + (team === "home" ? homeAccent : awayAccent),
+                      }}
+                    >
+                      Jag tar emot {TEAM_NAMES[team]}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            );
+          }
+
           return (
             <div className="box-layout">
               <div style={cardStyle}>
                 <div style={{ fontSize: 13, fontWeight: 700, color: theme.text.secondary }}>UTVISNINGSBÅSANSVARIG</div>
                 <div style={{ fontSize: 20, fontWeight: 700, margin: "4px 0 8px" }}>{SIDE_LABELS[side]}</div>
                 <div style={{ fontSize: 14, color: theme.text.secondary, marginBottom: 8 }}>
-                  {state.period} · {TEAM_NAMES[defender]} försvarar målet på vår sida. Båset tar emot {TEAM_NAMES[defender]}.
+                  Båset tar emot {TEAM_NAMES[boxTeam]} hela matchen. Skotten räknas mot målet på vår sida, som byter försvarande lag mellan perioderna.
                 </div>
+                <button
+                  type="button"
+                  onClick={() => patchState({ boxTeam: null })}
+                  style={{ ...btnBase, width: "100%", minHeight: 44, fontSize: 14, marginBottom: 10 }}
+                >
+                  Byt lag för båset
+                </button>
                 <div
                   style={{
                     padding: 12,
@@ -84,7 +115,7 @@ export function BoxView() {
 
               <div style={cardStyle}>
                 <div style={{ fontSize: 13, fontWeight: 700, color: theme.text.secondary, marginBottom: 8 }}>
-                  UTVISNINGAR FÖR {TEAM_NAMES[defender].toUpperCase()}
+                  UTVISNINGAR FÖR {TEAM_NAMES[boxTeam].toUpperCase()}
                 </div>
                 {expiring.length > 0 && (
                   <div

@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
-import type { ActivePenalty, MatchEvent } from "./matchLogic";
+import { defendingTeam, type ActivePenalty, type MatchEvent } from "./matchLogic";
 import {
-  boxTeamForRole,
   canControlClock,
+  isBoxRole,
   isPenaltyExpiringSoon,
   isSpeakerAcked,
   penaltiesForBox,
@@ -36,33 +36,30 @@ function event(id: string, type: MatchEvent["type"]): MatchEvent {
 describe("båsfiltrerade utvisningar", () => {
   const pens = [penalty("h1", "home", 40), penalty("a1", "away", 8), penalty("h2", "home", 9)];
 
-  it("visar bara hemmalagets utvisningar när hemmalaget försvarar båsets sida", () => {
-    expect(boxTeamForRole("boxSekretariat", "P1", "sekretariat", 3, null)).toBe("home");
-    expect(penaltiesForBox(pens, "boxSekretariat", "P1", "sekretariat", 3, null).map((p) => p.id)).toEqual([
-      "h1",
-      "h2",
-    ]);
+  it("visar bara det valda lagets utvisningar", () => {
+    expect(penaltiesForBox(pens, "home").map((p) => p.id)).toEqual(["h1", "h2"]);
+    expect(penaltiesForBox(pens, "away").map((p) => p.id)).toEqual(["a1"]);
   });
 
-  it("visar bara bortalagets utvisningar i det andra båset", () => {
-    expect(boxTeamForRole("boxBortre", "P1", "sekretariat", 3, null)).toBe("away");
-    expect(penaltiesForBox(pens, "boxBortre", "P1", "sekretariat", 3, null).map((p) => p.id)).toEqual(["a1"]);
+  it("behåller det valda laget när lagen byter sida mellan perioderna", () => {
+    const chosen: "home" | "away" = "home";
+    expect(defendingTeam("sekretariat", "P1", "sekretariat", 3, null)).toBe("home");
+    expect(defendingTeam("sekretariat", "P2", "sekretariat", 3, null)).toBe("away");
+    expect(defendingTeam("sekretariat", "P3", "sekretariat", 3, null)).toBe("home");
+    expect(penaltiesForBox(pens, chosen).map((p) => p.id)).toEqual(["h1", "h2"]);
+    expect(penaltiesForBox(pens, chosen).some((p) => p.team === "away")).toBe(false);
   });
 
-  it("byter lag när lagen byter sida i period 2", () => {
-    expect(boxTeamForRole("boxSekretariat", "P2", "sekretariat", 3, null)).toBe("away");
-    expect(penaltiesForBox(pens, "boxSekretariat", "P2", "sekretariat", 3, null).map((p) => p.id)).toEqual(["a1"]);
-    expect(penaltiesForBox(pens, "boxBortre", "P2", "sekretariat", 3, null).map((p) => p.id)).toEqual(["h1", "h2"]);
+  it("ger tom lista innan ett lag har valts", () => {
+    expect(penaltiesForBox(pens, null)).toEqual([]);
+    expect(penaltiesForBox(pens, undefined)).toEqual([]);
   });
 
-  it("följer OT-sidan när den är satt", () => {
-    expect(boxTeamForRole("boxSekretariat", "OT", "sekretariat", 3, "bortre")).toBe("away");
-  });
-
-  it("ger tom lista för roller som inte sitter i ett bås", () => {
-    expect(penaltiesForBox(pens, "ovr", "P1", "sekretariat", 3, null)).toEqual([]);
-    expect(penaltiesForBox(pens, "speaker", "P1", "sekretariat", 3, null)).toEqual([]);
-    expect(penaltiesForBox(pens, null, "P1", "sekretariat", 3, null)).toEqual([]);
+  it("känner igen båsrollerna", () => {
+    expect(isBoxRole("boxSekretariat")).toBe(true);
+    expect(isBoxRole("boxBortre")).toBe(true);
+    expect(isBoxRole("ovr")).toBe(false);
+    expect(isBoxRole("speaker")).toBe(false);
   });
 
   it("varnar när högst 10 sekunder återstår", () => {

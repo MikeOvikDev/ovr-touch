@@ -257,4 +257,12 @@ describe("uppcaster", () => {
     expect(upcastState(savedState({ speakerAckedIds: ["ev_goal", 12, "ev_pen"] })).ok).toBe(false);
     expect(upcastState(savedState({ speakerAckedIds: "ev_goal" })).ok).toBe(false);
   });
+
+  it("läser båsets valda lag och avvisar ogiltiga värden", () => {
+    const loaded = upcastState(savedState({ boxTeam: "away" }));
+    expect(loaded.ok).toBe(true);
+    if (!loaded.ok) return;
+    expect(loaded.value.boxTeam).toBe("away");
+    expect(upcastState(savedState({ boxTeam: "sekretariat" })).ok).toBe(false);
+  });
 });
