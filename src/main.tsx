@@ -3,6 +3,8 @@ import "./index.css";
 import App from "./App.tsx";
 import { initStorage } from "./storage";
 import { runClientRetentionOnStartup } from "./pilot/clientRetention";
+import { HubTestApp } from "./pilot/HubTestApp";
+import { hubHealth } from "./pilot/hubSync";
 
 const rootEl = document.getElementById("root");
 
@@ -14,7 +16,8 @@ async function startApp(): Promise<void> {
     // IndexedDB kan vara blockerad; appen startar då från initialläge i minnet.
   }
   if (!rootEl) return;
-  createRoot(rootEl).render(<App />);
+  const hub = await hubHealth();
+  createRoot(rootEl).render(hub ? <HubTestApp /> : <App />);
 }
 
 void startApp();

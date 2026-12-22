@@ -17,6 +17,7 @@ import {
   META_SIGNED_SUBMITTED_AT_MS,
 } from "../idb";
 import { clientMustPurge, type ClientRetentionInput } from "../domain/retention";
+import { clearHubOutbox } from "./hubOutbox";
 
 export const DETAIL_POSITIONS_KEY = STORAGE_KEY + "_detail_positions";
 export const ROLE_TICKET_KEY = STORAGE_KEY + "_role_ticket";
@@ -56,6 +57,7 @@ export async function purgeClientMatchStores(): Promise<void> {
   localStorage.removeItem(ROLE_TICKET_KEY);
   localStorage.removeItem(SPEAKER_QUEUE_KEY);
   localStorage.removeItem("ovr_touch_ready_for_start");
+  await clearHubOutbox();
 }
 
 export async function runClientRetention(input: ClientRetentionInput): Promise<boolean> {
