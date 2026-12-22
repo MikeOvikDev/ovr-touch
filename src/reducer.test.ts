@@ -1,0 +1,185 @@
+import { describe, expect, it } from "vitest";
+import { makeInitialState } from "./demoData";
+import { computeMatchStats, type MatchEvent } from "./matchLogic";
+import { matchReducer, replayActions, type MatchAction } from "./reducer";
+import { SCHEMA_VERSION } from "./schema";
+
+function goalEvent(id: string): MatchEvent {
+  return {
+    id,
+    type: "goal",
+    team: "home",
+    period: "P1",
+    timeStr: "00:10",
+    playerNo: 11,
+    assist1: null,
+    assist2: null,
+    gs: "EQ",
+    eng: false,
+    plusLine: 1,
+    minusLine: 1,
+    side: "bortre",
+    synced: true,
+  };
+}
+
+describe("matchReducer", () => {
+  it("startar matchen i period 1 med full periodtid", () => {
+    const start = makeInitialState();
+    const next = matchReducer(start, {
+      type: "start_match",
+      event: {
+        id: "ev_start",
+        type: "pause",
+        team: "home",
+        period: "P1",
+        timeStr: "00:00",
+        note: "Match startad",
+        synced: true,
+      },
+    });
+    expect(next.phase).toBe("match");
+    expect(next.period).toBe("P1");
+    expect(next.clockSec).toBe(20 * 60);
+    expect(next.events[0]?.note).toBe("Match startad");
+    expect(next.schemaversion).toBe(SCHEMA_VERSION);
+  });
+
+  it("räknar ner klocka och utvisning med samma tick", () => {
+    let state = makeInitialState();
+    state = matchReducer(state, {
+      type: "confirm_penalty",
+      lastSyncText: "Synkad (demo) kl. 12:00",
+      event: {
+        id: "ev_pen",
+        type: "penalty",
+        team: "away",
+        period: "P1",
+        timeStr: "00:05",
+        playerNo: 10,
+        minutes: 2,
+        offence: "Hakning",
+        synced: true,
+      },
+      penalty: {
+        id: "pen_ev_pen",
+        eventId: "ev_pen",
+        team: "away",
+        playerNo: 10,
+        minutes: 2,
+        offence: "Hakning",
+        remainingSec: 120,
+        countsShorthanded: true,
+      },
+    });
+    state = matchReducer(state, { type: "clock_tick" });
+    expect(state.clockSec).toBe(20 * 60 - 1);
+    expect(state.activePenalties[0]?.remainingSec).toBe(119);
+  });
+
+  it("lägger till mål och återställer perioden vid periodbyte", () => {
+    let state = makeInitialState();
+    state = matchReducer(state, {
+      type: "confirm_goal",
+      event: goalEvent("ev_goal"),
+      lastSyncText: "Synkad (demo) kl. 12:00",
+    });
+    const stats = computeMatchStats(state.events, "sekretariat", 3, null);
+    expect(stats.homeGoals).toBe(1);
+    expect(stats.homeShots).toBe(1);
+    state = matchReducer(state, { type: "change_period", period: "P2" });
+    expect(state.period).toBe("P2");
+    expect(state.clockSec).toBe(20 * 60);
+    expect(state.events).toHaveLength(1);
+  });
+
+  it("ångrar senaste målet och tar bort tillhörande utvisning", () => {
+    let state = makeInitialState();
+    state = matchReducer(state, {
+      type: "confirm_penalty",
+      lastSyncText: "kö",
+      event: {
+        id: "ev_pen",
+        type: "penalty",
+        team: "home",
+        period: "P1",
+        timeStr: "01:00",
+        playerNo: 4,
+        minutes: 2,
+        offence: "Tripping",
+        synced: true,
+      },
+      penalty: {
+        id: "pen_ev_pen",
+        eventId: "ev_pen",
+        team: "home",
+        playerNo: 4,
+        minutes: 2,
+        offence: "Tripping",
+        remainingSec: 120,
+        countsShorthanded: true,
+      },
+    });
+    state = matchReducer(state, { type: "undo_last" });
+    expect(state.events).toHaveLength(0);
+    expect(state.activePenalties).toHaveLength(0);
+  });
+
+  it("spelar upp samma åtgärdssekvens till samma läge", () => {
+    const actions: MatchAction[] = [
+      {
+        type: "start_match",
+        event: {
+          id: "ev_start",
+          type: "pause",
+          team: "home",
+          period: "P1",
+          timeStr: "00:00",
+          note: "Match startad",
+          synced: true,
+        },
+      },
+      { type: "clock_tick" },
+      { type: "clock_tick" },
+      { type: "confirm_goal", event: goalEvent("ev_goal"), lastSyncText: "ok" },
+    ];
+    const once = replayActions(makeInitialState(), actions);
+    const twice = replayActions(makeInitialState(), actions);
+    expect(once).toEqual(twice);
+    expect(once.clockSec).toBe(20 * 60 - 2);
+    expect(computeMatchStats(once.events, "sekretariat", 3, null).homeGoals).toBe(1);
+  });
+
+  it("läser ett äldre sparat läge via hydrate", () => {
+    const hydrated = matchReducer(makeInitialState(), {
+      type: "hydrate",
+      raw: {
+        period: "P1",
+        clockSec: 1190,
+        events: [
+          {
+            id: "ev_legacy_goal",
+            type: "goal",
+            team: "away",
+            period: "P1",
+            time: "00:10",
+            player: 18,
+            synced: true,
+          },
+        ],
+        activePenalties: [],
+        homeLineup: makeInitialState().homeLineup,
+        awayLineup: makeInitialState().awayLineup,
+        homeLocked: true,
+        awayLocked: true,
+        homeGoalie: 1,
+        awayGoalie: 35,
+        offlineSim: false,
+        lastSyncText: "Ej skickad ännu (demo)",
+      },
+    });
+    expect(hydrated.clockSec).toBe(1190);
+    expect(hydrated.events[0]?.playerNo).toBe(18);
+    expect(hydrated.events[0]?.schemaversion).toBe(SCHEMA_VERSION);
+  });
+});

@@ -1,0 +1,366 @@
+import { DEFAULT_MUSIC, DEFAULT_PAUSE, PAUSE_TRACK_SEC, makeInitialState } from "./demoData";
+import {
+  adjustPenaltiesForClockDelta,
+  clockAfterOtLenChange,
+  clockAfterPeriodChange,
+  clockAfterPeriodLenChange,
+  periodLengthsFromState,
+  tickMatchClock,
+  type ActivePenalty,
+  type MatchEvent,
+  type PeriodKey,
+  type RoleKey,
+  type SideKey,
+  type TeamKey,
+} from "./matchLogic";
+import { SCHEMA_VERSION, upcastEvent, upcastState } from "./schema";
+import type { CueKey, DemoState, MusicState, PauseState } from "./types";
+
+/**
+ * Åtgärder som den delade reducern förstår.
+ * Samma funktion ska kunna köras i klienten och i hubben vid omspelning (D5).
+ * Tidsstämplar, händelse-id och slumpade spellistor skickas in, så reducern är ren.
+ */
+export type MatchAction =
+  | { type: "reset" }
+  | { type: "hydrate"; raw: unknown }
+  | { type: "patch"; patch: Partial<DemoState> }
+  | { type: "choose_role"; role: RoleKey }
+  | { type: "set_music"; patch: Partial<MusicState> }
+  | { type: "cue"; cue: CueKey; label: string; track: number }
+  | { type: "silence_on_clock_start" }
+  | { type: "set_pause"; patch: Partial<PauseState> }
+  | { type: "start_pause"; order: number[]; event: MatchEvent }
+  | { type: "end_pause"; note: string; event: MatchEvent }
+  | { type: "adjust_pause"; delta: number }
+  | { type: "pause_tick"; endEvent: MatchEvent }
+  | { type: "set_period_len"; seconds: number }
+  | { type: "set_ot_len"; seconds: number }
+  | { type: "start_match"; event: MatchEvent }
+  | { type: "go_to_end"; event: MatchEvent }
+  | { type: "sign"; signedAt: string; event: MatchEvent }
+  | { type: "clock_tick" }
+  | { type: "change_period"; period: PeriodKey }
+  | { type: "commit_clock"; toSec: number; event: MatchEvent }
+  | { type: "confirm_goal"; event: MatchEvent; lastSyncText: string }
+  | { type: "confirm_penalty"; event: MatchEvent; penalty: ActivePenalty; lastSyncText: string }
+  | { type: "add_shot"; event: MatchEvent; lastSyncText: string }
+  | { type: "remove_shot"; side: SideKey }
+  | { type: "timeout"; event: MatchEvent; lastSyncText: string }
+  | { type: "change_goalie"; event: MatchEvent; lastSyncText: string }
+  | { type: "undo_last" }
+  | { type: "clear_penalty"; penId: string }
+  | { type: "sync_blocked"; lastSyncText: string }
+  | { type: "sync_demo"; lastSyncText: string }
+  | { type: "toggle_offline" }
+  | { type: "assign_goalie_slot"; team: TeamKey; playerNo: number }
+  | { type: "assign_line_slot"; team: TeamKey; lineIdx: number; slotIdx: number; playerNo: number }
+  | { type: "toggle_lineup_lock"; team: TeamKey }
+  | {
+      type: "edit_event";
+      id: string;
+      timeStr: string;
+      playerText: string;
+      assist1Text: string;
+      assist2Text: string;
+      offence: string;
+    }
+  | { type: "delete_event"; id: string }
+  | { type: "set_clock_mode"; mode: "down" | "up" }
+  | { type: "append_event"; event: MatchEvent };
+
+function withVersion(state: DemoState): DemoState {
+  return state.schemaversion === SCHEMA_VERSION ? state : { ...state, schemaversion: SCHEMA_VERSION };
+}
+
+function prepend(state: DemoState, event: MatchEvent): MatchEvent[] {
+  const upcasted = upcastEvent(event);
+  const next = upcasted.ok ? upcasted.value : event;
+  return [{ ...next, schemaversion: SCHEMA_VERSION }, ...state.events];
+}
+
+function musicOf(state: DemoState): MusicState {
+  return state.music ?? DEFAULT_MUSIC;
+}
+
+function pauseOf(state: DemoState): PauseState {
+  return state.pause ?? DEFAULT_PAUSE;
+}
+
+export function matchReducer(state: DemoState, action: MatchAction): DemoState {
+  switch (action.type) {
+    case "reset":
+      return makeInitialState();
+    case "hydrate": {
+      const next = upcastState(action.raw);
+      return next.ok ? next.value : state;
+    }
+    case "patch":
+      return withVersion({ ...state, ...action.patch });
+    case "choose_role":
+      return { ...state, role: action.role };
+    case "set_music":
+      return { ...state, music: { ...musicOf(state), ...action.patch } };
+    case "cue": {
+      const music = musicOf(state);
+      if (!music.auto) return state;
+      return { ...state, music: { ...music, playing: action.track, cueLabel: action.label } };
+    }
+    case "silence_on_clock_start": {
+      const music = musicOf(state);
+      if (!music.auto) return state;
+      return { ...state, music: { ...music, playing: null, cueLabel: "Tystnade vid klockstart" } };
+    }
+    case "set_pause":
+      return { ...state, pause: { ...pauseOf(state), ...action.patch } };
+    case "start_pause": {
+      const pause = pauseOf(state);
+      const music = musicOf(state);
+      return {
+        ...state,
+        pause: { ...pause, active: true, remaining: pause.length, order: action.order },
+        music: { ...music, playing: action.order[0] ?? 1, cueLabel: "Pausmusik" },
+        events: prepend(state, action.event),
+      };
+    }
+    case "end_pause": {
+      const pause = pauseOf(state);
+      if (!pause.active) return state;
+      const music = musicOf(state);
+      return {
+        ...state,
+        pause: { ...pause, active: false },
+        music: { ...music, playing: null, cueLabel: action.note },
+        events: prepend(state, action.event),
+      };
+    }
+    case "adjust_pause": {
+      const pause = pauseOf(state);
+      return {
+        ...state,
+        pause: { ...pause, remaining: Math.max(0, Math.min(5999, pause.remaining + action.delta)) },
+      };
+    }
+    case "pause_tick": {
+      const pause = pauseOf(state);
+      if (!pause.active) return state;
+      const remaining = pause.remaining - 1;
+      const music = musicOf(state);
+      if (remaining <= 0) {
+        return {
+          ...state,
+          pause: { ...pause, active: false, remaining: 0 },
+          music: { ...music, playing: null, cueLabel: "Paus slut" },
+          events: prepend(state, action.endEvent),
+        };
+      }
+      const played = Math.max(0, pause.length - remaining);
+      const order = pause.order.length > 0 ? pause.order : [1];
+      const switchNow = played > 0 && played % PAUSE_TRACK_SEC === 0;
+      return {
+        ...state,
+        pause: { ...pause, remaining },
+        music: switchNow
+          ? { ...music, playing: order[Math.floor(played / PAUSE_TRACK_SEC) % order.length] ?? music.playing }
+          : music,
+      };
+    }
+    case "set_period_len": {
+      const oldLen = state.periodLen ?? 20 * 60;
+      return {
+        ...state,
+        periodLen: action.seconds,
+        clockSec: clockAfterPeriodLenChange(state.period, state.clockSec, oldLen, action.seconds),
+      };
+    }
+    case "set_ot_len": {
+      const oldLen = state.otLen ?? 5 * 60;
+      return {
+        ...state,
+        otLen: action.seconds,
+        clockSec: clockAfterOtLenChange(state.period, state.clockSec, oldLen, action.seconds),
+      };
+    }
+    case "start_match":
+      return {
+        ...state,
+        phase: "match",
+        period: "P1",
+        clockSec: state.periodLen ?? 20 * 60,
+        events: prepend(state, action.event),
+        otHomeDefends: null,
+      };
+    case "go_to_end":
+      return { ...state, phase: "end", events: prepend(state, action.event) };
+    case "sign":
+      return { ...state, signedAt: action.signedAt, events: prepend(state, action.event) };
+    case "clock_tick": {
+      const ticked = tickMatchClock(state.clockSec, state.activePenalties);
+      if (ticked.clockSec === state.clockSec) return state;
+      return { ...state, clockSec: ticked.clockSec, activePenalties: ticked.activePenalties };
+    }
+    case "change_period":
+      return {
+        ...state,
+        period: action.period,
+        clockSec: clockAfterPeriodChange(action.period, periodLengthsFromState(state)),
+      };
+    case "commit_clock": {
+      const lengths = periodLengthsFromState(state);
+      const maxSec = action.event.period === "OT" ? lengths.otLen : lengths.periodLen;
+      const to = Math.max(0, Math.min(maxSec, action.toSec));
+      if (to === state.clockSec) return state;
+      const delta = state.clockSec - to;
+      return {
+        ...state,
+        clockSec: to,
+        activePenalties: adjustPenaltiesForClockDelta(state.activePenalties, delta),
+        events: prepend(state, action.event),
+      };
+    }
+    case "confirm_goal":
+      return { ...state, events: prepend(state, action.event), lastSyncText: action.lastSyncText };
+    case "confirm_penalty":
+      return {
+        ...state,
+        events: prepend(state, action.event),
+        activePenalties: [...state.activePenalties, action.penalty],
+        lastSyncText: action.lastSyncText,
+      };
+    case "add_shot":
+      return { ...state, events: prepend(state, action.event), lastSyncText: action.lastSyncText };
+    case "remove_shot": {
+      const idx = state.events.findIndex(
+        (e) => e.type === "shot" && e.side === action.side && e.period === state.period
+      );
+      if (idx === -1) return state;
+      return { ...state, events: state.events.filter((_, i) => i !== idx) };
+    }
+    case "timeout":
+      return { ...state, events: prepend(state, action.event), lastSyncText: action.lastSyncText };
+    case "change_goalie": {
+      const team = action.event.team;
+      const inNo = action.event.playerNo ?? 0;
+      const prevNo = team === "home" ? state.homeGoalie : state.awayGoalie;
+      if (inNo === prevNo) return state;
+      return {
+        ...state,
+        homeGoalie: team === "home" ? inNo : state.homeGoalie,
+        awayGoalie: team === "away" ? inNo : state.awayGoalie,
+        events: prepend(state, action.event),
+        lastSyncText: action.lastSyncText,
+      };
+    }
+    case "undo_last": {
+      if (state.events.length === 0 || state.signedAt) return state;
+      const latest = state.events[0];
+      if (!latest) return state;
+      if (latest.type === "goalie") {
+        return {
+          ...state,
+          events: state.events.slice(1),
+          homeGoalie: latest.team === "home" ? latest.prevGoalie ?? state.homeGoalie : state.homeGoalie,
+          awayGoalie: latest.team === "away" ? latest.prevGoalie ?? state.awayGoalie : state.awayGoalie,
+        };
+      }
+      if (latest.type === "clock") {
+        return {
+          ...state,
+          events: state.events.slice(1),
+          clockSec: latest.fromSec ?? state.clockSec,
+          activePenalties: latest.penSnapshot ?? state.activePenalties,
+        };
+      }
+      return {
+        ...state,
+        events: state.events.slice(1),
+        activePenalties: state.activePenalties.filter((p) => p.eventId !== latest.id),
+      };
+    }
+    case "clear_penalty":
+      return { ...state, activePenalties: state.activePenalties.filter((p) => p.id !== action.penId) };
+    case "sync_blocked":
+      return { ...state, lastSyncText: action.lastSyncText };
+    case "sync_demo":
+      return {
+        ...state,
+        events: state.events.map((e) => ({ ...e, synced: true })),
+        lastSyncText: action.lastSyncText,
+      };
+    case "toggle_offline":
+      return { ...state, offlineSim: !state.offlineSim };
+    case "assign_goalie_slot": {
+      const locked = action.team === "home" ? state.homeLocked : state.awayLocked;
+      if (locked) return state;
+      if (action.team === "home") {
+        return {
+          ...state,
+          homeLineup: { ...state.homeLineup, goalie: action.playerNo },
+          homeGoalie: action.playerNo,
+        };
+      }
+      return {
+        ...state,
+        awayLineup: { ...state.awayLineup, goalie: action.playerNo },
+        awayGoalie: action.playerNo,
+      };
+    }
+    case "assign_line_slot": {
+      const locked = action.team === "home" ? state.homeLocked : state.awayLocked;
+      if (locked) return state;
+      const target = action.team === "home" ? state.homeLineup : state.awayLineup;
+      const cleaned = target.lines.map((row) => row.map((cell) => (cell === action.playerNo ? null : cell)));
+      const row = cleaned[action.lineIdx];
+      if (!row) return state;
+      row[action.slotIdx] = action.playerNo;
+      const updated = { ...target, lines: cleaned };
+      return action.team === "home" ? { ...state, homeLineup: updated } : { ...state, awayLineup: updated };
+    }
+    case "toggle_lineup_lock":
+      return action.team === "home"
+        ? { ...state, homeLocked: !state.homeLocked }
+        : { ...state, awayLocked: !state.awayLocked };
+    case "edit_event": {
+      if (state.signedAt) return state;
+      return {
+        ...state,
+        events: state.events.map((ev) => {
+          if (ev.id !== action.id) return ev;
+          if (ev.type === "clock" || ev.type === "pause") return ev;
+          const pNo = action.playerText.trim() === "" ? ev.playerNo : Number(action.playerText);
+          const a1 = action.assist1Text.trim() === "" ? null : Number(action.assist1Text);
+          const a2 = action.assist2Text.trim() === "" ? null : Number(action.assist2Text);
+          return {
+            ...ev,
+            timeStr: action.timeStr.trim() || ev.timeStr,
+            playerNo: Number.isFinite(pNo) ? pNo : ev.playerNo,
+            assist1: ev.type === "goal" ? (Number.isFinite(a1) ? a1 : null) : ev.assist1,
+            assist2: ev.type === "goal" ? (Number.isFinite(a2) ? a2 : null) : ev.assist2,
+            offence: ev.type === "penalty" ? action.offence || ev.offence : ev.offence,
+            synced: !state.offlineSim,
+            schemaversion: SCHEMA_VERSION,
+          };
+        }),
+      };
+    }
+    case "delete_event": {
+      if (state.signedAt) return state;
+      return {
+        ...state,
+        events: state.events.filter((e) => e.id !== action.id),
+        activePenalties: state.activePenalties.filter((p) => p.eventId !== action.id),
+      };
+    }
+    case "set_clock_mode":
+      return { ...state, clockMode: action.mode };
+    case "append_event":
+      return { ...state, events: prepend(state, action.event) };
+    default:
+      return state;
+  }
+}
+
+/** Spelar upp en sekvens åtgärder. Används av klient och hubb vid omspelning. */
+export function replayActions(initial: DemoState, actions: MatchAction[]): DemoState {
+  return actions.reduce(matchReducer, initial);
+}
