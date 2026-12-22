@@ -1,15 +1,31 @@
-# Lokal HTTPS för piloten. Certifikaten skapas med mkcert och checkas inte in.
-# Hubben lyssnar bara på 127.0.0.1:8787.
+# Lokal HTTPS för det interna testet. Certifikaten skapas med mkcert och checkas inte in.
+# Hubben nås bara via den här proxyn. Klartextporten 8787 är inte publik.
+# Caddy loggar inte begäranden, så certifikat och nycklar hamnar inte i loggen.
+# auto_https är av. Site-adressen måste därför ange https och port 443,
+# annars lyssnar Caddy på port 80.
 
-ovr-hub.local, localhost {
-	tls ./certs/ovr-hub.local.pem ./certs/ovr-hub.local-key.pem
+{
+	auto_https off
+}
+
+{$OVR_TLS_HOSTS:https://localhost:443} {
+	tls {$OVR_TLS_CERT:./certs/lan.pem} {$OVR_TLS_KEY:./certs/lan-key.pem}
 	encode gzip
-	handle /api/* {
-		reverse_proxy 127.0.0.1:8787
+	log {
+		output discard
 	}
-	handle {
-		root * ./dist
+	handle /api/retention* {
+		respond "Not found" 404
+	}
+	handle /api/* {
+		reverse_proxy {$OVR_HUB_UPSTREAM:127.0.0.1:8787}
+	}
+	handle_path /ovr-touch/* {
+		root * {$OVR_STATIC_ROOT:./dist}
 		try_files {path} /index.html
 		file_server
+	}
+	handle {
+		redir /ovr-touch/ 302
 	}
 }

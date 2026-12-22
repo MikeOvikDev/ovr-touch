@@ -6,6 +6,7 @@ import type { PilotEvent } from "../src/domain/events.ts";
 import type { PilotRole } from "../src/domain/roles.ts";
 import { isPilotRole } from "../src/domain/roles.ts";
 import { isSafeMatchId } from "./matchId.ts";
+import { retentionRequestAllowed } from "./access.ts";
 
 const dataDir = process.env.OVR_DATA_DIR ?? "/data";
 const port = Number(process.env.OVR_HUB_PORT ?? "8787");
@@ -75,6 +76,11 @@ export function createHubServer(hub?: HubStore) {
         return;
       }
       if (req.method === "GET" && url.pathname === "/api/retention") {
+        const session = sessionFrom(req, active);
+        if (!retentionRequestAllowed(req, session)) {
+          send(res, 403, { ok: false, code: "ERR_ROLE" });
+          return;
+        }
         send(res, 200, runHubRetention(active, Date.now()));
         return;
       }

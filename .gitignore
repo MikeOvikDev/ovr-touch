@@ -13,6 +13,11 @@ dist-ssr
 *.local
 ovr-touch-hub-data
 certs
+*.pem
+*-key.pem
+rootCA*
+caddy-data
+caddy-config
 
 # Editor directories and files
 .vscode/*
