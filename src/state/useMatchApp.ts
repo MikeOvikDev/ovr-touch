@@ -27,6 +27,7 @@ import { btnBase as makeBtnBase, cardStyle as makeCardStyle, phoneStyle, shellSt
 import {
   PENALTY_MINUTES,
   attackingTeam,
+  canControlClock,
   computeGameSituation,
   computeMatchStats,
   displayedClockSec,
@@ -805,8 +806,9 @@ export function useMatchApp(recordedAtNow: () => string = () => new Date().toISO
     dispatch({ type: "change_goalie", event: ev, lastSyncText: syncText(stateRef.current) });
   }
 
-  function clockCorrectionEvent(target: MatchEvent): MatchEvent {
+  function clockCorrectionEvent(target: MatchEvent): MatchEvent | null {
     const prev = stateRef.current;
+    if (!prev.role || !canControlClock(prev.role)) return null;
     const restore = target.clockKind === "adjust" || target.clockKind === "correct" || (target.clockKind === undefined && target.fromSec !== undefined);
     const toSec = restore ? (target.fromSec ?? prev.clockSec) : prev.clockSec;
     return makeClockEvent({
@@ -823,7 +825,7 @@ export function useMatchApp(recordedAtNow: () => string = () => new Date().toISO
       ),
       correctsEventId: target.id,
       penSnapshot: prev.activePenalties,
-      actorRole: prev.role ?? "tidtagare",
+      actorRole: prev.role,
       recordedAt: recordedAtNow(),
       synced: true,
     });
@@ -841,6 +843,7 @@ export function useMatchApp(recordedAtNow: () => string = () => new Date().toISO
     const latest = state.events[0];
     if (latest?.type === "clock") {
       const correction = clockCorrectionEvent(latest);
+      if (!correction) return;
       dispatch({ type: "undo_last", correction });
       if (correction.toSec !== undefined) syncClockAnchor(correction.toSec);
       return;
@@ -937,6 +940,7 @@ export function useMatchApp(recordedAtNow: () => string = () => new Date().toISO
     const target = state.events.find((event) => event.id === id);
     if (target?.type === "clock") {
       const correction = clockCorrectionEvent(target);
+      if (!correction) return;
       dispatch({ type: "delete_event", id, correction });
       if (correction.toSec !== undefined) syncClockAnchor(correction.toSec);
       if (editingId === id) setEditingId(null);

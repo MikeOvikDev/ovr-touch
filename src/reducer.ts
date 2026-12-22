@@ -3,6 +3,7 @@ import {
   adjustPenaltiesForClockDelta,
   applyElapsedClock,
   applyPowerPlayGoal,
+  canControlClock,
   clockAfterOtLenChange,
   clockAfterPeriodChange,
   clockAfterPeriodLenChange,
@@ -101,7 +102,14 @@ function alreadyCorrected(state: DemoState, targetId: string): boolean {
   return state.events.some((event) => event.clockKind === "correct" && event.correctsEventId === targetId);
 }
 
+function correctionRoleAllowed(state: DemoState, correction: MatchEvent): boolean {
+  if (!correction.actorRole || !canControlClock(correction.actorRole)) return false;
+  if (!canControlClock(state.role)) return false;
+  return correction.actorRole === state.role;
+}
+
 function applyClockCorrection(state: DemoState, target: MatchEvent, correction: MatchEvent): DemoState {
+  if (!correctionRoleAllowed(state, correction)) return state;
   if (target.clockKind === "correct" || alreadyCorrected(state, target.id)) return state;
   const restore = clockCorrectionRestoresTime(target);
   return withPrepended(

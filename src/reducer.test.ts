@@ -111,7 +111,7 @@ describe("matchReducer", () => {
   });
 
   it("rättar en klockjustering genom att lägga till en korrigering och flytta tillbaka klockan", () => {
-    let state = makeInitialState();
+    let state = matchReducer(makeInitialState(), { type: "choose_role", role: "tidtagare" });
     state = matchReducer(state, {
       type: "commit_clock",
       toSec: 1100,
@@ -152,7 +152,7 @@ describe("matchReducer", () => {
   });
 
   it("raderar inte en klockhändelse när den tas bort från loggen", () => {
-    let state = makeInitialState();
+    let state = matchReducer(makeInitialState(), { type: "choose_role", role: "tidtagare" });
     state = matchReducer(state, {
       type: "append_event",
       event: {
@@ -191,7 +191,7 @@ describe("matchReducer", () => {
   });
 
   it("gör inte dubbla klockkorrigeringar och låter inte upprepad ångra slå fram och tillbaka", () => {
-    let state = makeInitialState();
+    let state = matchReducer(makeInitialState(), { type: "choose_role", role: "tidtagare" });
     state = matchReducer(state, {
       type: "commit_clock",
       toSec: 1100,
@@ -239,6 +239,86 @@ describe("matchReducer", () => {
     });
     expect(state.events.filter((event) => event.clockKind === "correct")).toHaveLength(1);
     expect(state.clockSec).toBe(1200);
+  });
+
+  it("avvisar en klockkorrigering när ingen roll är vald", () => {
+    let state = makeInitialState();
+    state = matchReducer(state, {
+      type: "commit_clock",
+      toSec: 1100,
+      event: {
+        id: "ev_adjust",
+        type: "clock",
+        team: "home",
+        period: "P1",
+        timeStr: "01:40",
+        fromSec: 1200,
+        toSec: 1100,
+        clockKind: "adjust",
+        penSnapshot: [],
+        synced: true,
+      },
+    });
+    const before = state;
+    const next = matchReducer(state, {
+      type: "undo_last",
+      correction: {
+        id: "ev_correct",
+        type: "clock",
+        team: "home",
+        period: "P1",
+        timeStr: "00:00",
+        fromSec: 1100,
+        toSec: 1200,
+        clockKind: "correct",
+        recordedAt: "2026-12-22T14:00:00.000Z",
+        synced: true,
+      },
+    });
+    expect(next).toBe(before);
+    expect(next.clockSec).toBe(1100);
+    expect(next.events.map((event) => event.id)).toEqual(["ev_adjust"]);
+  });
+
+  it("avvisar en klockkorrigering från en roll som inte får styra klockan", () => {
+    let state = matchReducer(makeInitialState(), { type: "choose_role", role: "speaker" });
+    state = matchReducer(state, {
+      type: "commit_clock",
+      toSec: 1100,
+      event: {
+        id: "ev_adjust",
+        type: "clock",
+        team: "home",
+        period: "P1",
+        timeStr: "01:40",
+        fromSec: 1200,
+        toSec: 1100,
+        clockKind: "adjust",
+        penSnapshot: [],
+        synced: true,
+      },
+    });
+    const before = state;
+    const next = matchReducer(state, {
+      type: "delete_event",
+      id: "ev_adjust",
+      correction: {
+        id: "ev_correct",
+        type: "clock",
+        team: "home",
+        period: "P1",
+        timeStr: "00:00",
+        fromSec: 1100,
+        toSec: 1200,
+        clockKind: "correct",
+        actorRole: "speaker",
+        recordedAt: "2026-12-22T14:00:00.000Z",
+        synced: true,
+      },
+    });
+    expect(next).toBe(before);
+    expect(next.clockSec).toBe(1100);
+    expect(next.events.map((event) => event.id)).toEqual(["ev_adjust"]);
   });
 
   it("avvisar en klockkorrigering utan correctsEventId, actorRole eller recordedAt", () => {

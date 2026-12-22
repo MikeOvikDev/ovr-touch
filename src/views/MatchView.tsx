@@ -7,6 +7,7 @@ import {
   formatClock,
   homeDefendsSide,
   oppositeSide,
+  canControlClock,
   parseMmSs,
   type PeriodKey,
   type SideKey,
@@ -20,6 +21,11 @@ import { useMatchUi } from "../state/MatchUiContext";
 export function MatchView() {
   const { theme, state, tab, setTab, clockRunning, setClockRunning, music, pause, pauseText, setPauseText, clockMode, numPeriods, phase, homeDefendsP1, otHomeDefends, elapsedTimeStr, dispSec, setPause, startPause, endPause, adjustPause, patchState, goToEnd, mvTeam, setMvTeam, toConfirm, goalTeam, penTeam, openAdjust, handleClockTap, stats, changePeriod, adjustClock, openGoalWizard, openPenaltyWizard, addShotOnSide, removeShotOnSide, eventLabel, timeoutsUsed, timeoutLabel, requestTimeout, undoLastEvent, clearPenaltyEarly, goalieLabel, cardStyle, btnBase, homeAccent, awayAccent, displayClockSec, manualClock } = useMatchUi();
   const shownClockSec = clockRunning ? displayClockSec : state.clockSec;
+  const latestIsClock = state.events[0]?.type === "clock";
+  const clockCorrectionBlocked = latestIsClock && !canControlClock(state.role);
+  const clockCorrectionHint = !state.role
+    ? "Välj roll först för att korrigera klockan."
+    : "Den här rollen får inte korrigera klockan.";
   return (
     <>
         {/* MATCH TAB */}
@@ -489,14 +495,17 @@ export function MatchView() {
                       ? "Senaste: " + eventLabel(state.events[0])
                       : "Inga händelser ännu — tryck START och prova ett mål eller en utvisning."}
                   </div>
+                  {clockCorrectionBlocked && (
+                    <div style={{ fontSize: 13, color: theme.text.warning }}>{clockCorrectionHint}</div>
+                  )}
                   <button
                     type="button"
-                    disabled={state.events.length === 0}
+                    disabled={state.events.length === 0 || clockCorrectionBlocked}
                     onClick={undoLastEvent}
                     style={{
                       ...btnBase,
                       minHeight: 52,
-                      opacity: state.events.length === 0 ? 0.45 : 1,
+                      opacity: state.events.length === 0 || clockCorrectionBlocked ? 0.45 : 1,
                       color: theme.text.danger,
                       borderColor: theme.border.default,
                     }}

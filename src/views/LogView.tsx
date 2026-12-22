@@ -1,6 +1,7 @@
 import { type ChangeEvent } from "react";
 import {
   TEAM_NAMES,
+  canControlClock,
 } from "../matchLogic";
 import { useMatchUi } from "../state/MatchUiContext";
 
@@ -14,6 +15,13 @@ export function LogView() {
             <div style={{ fontSize: 17, fontWeight: 700, marginBottom: 10 }}>
               Händelselogg ({state.events.length})
             </div>
+            {!canControlClock(state.role) && state.events.some((event) => event.type === "clock") && (
+              <div style={{ fontSize: 13, color: theme.text.warning, marginBottom: 10 }}>
+                {!state.role
+                  ? "Välj roll först för att korrigera klockan."
+                  : "Den här rollen får inte korrigera klockan."}
+              </div>
+            )}
             {state.events.length === 0 ? (
               <div style={{ fontSize: 14, color: theme.text.secondary }}>
                 Inga händelser registrerade ännu. Gå till fliken Match för att lägga till mål, utvisningar eller skott.
@@ -85,6 +93,7 @@ export function LogView() {
                             </button>
                             <button
                               type="button"
+                              disabled={ev.type === "clock" && !canControlClock(state.role)}
                               onClick={() => deleteEvent(ev.id)}
                               style={{
                                 minHeight: 42,
@@ -95,7 +104,8 @@ export function LogView() {
                                 color: theme.text.danger,
                                 fontSize: 13,
                                 fontWeight: 600,
-                                cursor: "pointer",
+                                cursor: ev.type === "clock" && !canControlClock(state.role) ? "not-allowed" : "pointer",
+                                opacity: ev.type === "clock" && !canControlClock(state.role) ? 0.45 : 1,
                               }}
                             >
                               Ta bort

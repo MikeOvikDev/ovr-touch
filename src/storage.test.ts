@@ -114,6 +114,45 @@ describe("lagring", () => {
     expect(second.state.events[0]?.penSnapshot?.[0]?.serving).toBe(true);
   });
 
+  it("lägger en sparad klockkorrigering utan actorRole eller recordedAt i karantän", () => {
+    const base = makeInitialState();
+    const correction = {
+      id: "ev_correct",
+      type: "clock",
+      team: "home",
+      period: "P1",
+      timeStr: "00:00",
+      fromSec: 1100,
+      toSec: 1200,
+      clockKind: "correct",
+      correctsEventId: "ev_adjust",
+      synced: true,
+      schemaversion: 2,
+    };
+    const missingRole = JSON.stringify({
+      ...base,
+      events: [correction],
+    });
+    window.localStorage.setItem(STORAGE_KEY, missingRole);
+    const withoutRole = loadMatch();
+    expect(withoutRole.persist).toBe(false);
+    expect(withoutRole.error).toMatch(/karantän/);
+    expect(window.localStorage.getItem(STORAGE_KEY)).toBe(missingRole);
+    expect(window.localStorage.getItem(QUARANTINE_KEY)).toBe(missingRole);
+
+    const missingRecordedAt = JSON.stringify({
+      ...base,
+      events: [{ ...correction, actorRole: "tidtagare" }],
+    });
+    window.localStorage.setItem(STORAGE_KEY, missingRecordedAt);
+    window.localStorage.removeItem(QUARANTINE_KEY);
+    const withoutRecordedAt = loadMatch();
+    expect(withoutRecordedAt.persist).toBe(false);
+    expect(withoutRecordedAt.error).toMatch(/karantän/);
+    expect(window.localStorage.getItem(STORAGE_KEY)).toBe(missingRecordedAt);
+    expect(window.localStorage.getItem(QUARANTINE_KEY)).toBe(missingRecordedAt);
+  });
+
   it("sparar bara när inläsningen lyckats", () => {
     const fresh = makeInitialState();
     saveState(fresh);

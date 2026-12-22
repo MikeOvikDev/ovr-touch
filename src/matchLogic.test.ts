@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   adjustPenaltiesForClockDelta,
+  canControlClock,
   clockAfterOtLenChange,
   clockAfterPeriodChange,
   clockAfterPeriodLenChange,
@@ -48,6 +49,18 @@ function goal(partial: Partial<MatchEvent> & Pick<MatchEvent, "team" | "period">
     side: partial.side,
   };
 }
+
+describe("klockbehörighet", () => {
+  it("låter bara tidtagare och OVR styra klockan", () => {
+    expect(canControlClock("tidtagare")).toBe(true);
+    expect(canControlClock("ovr")).toBe(true);
+    expect(canControlClock("speaker")).toBe(false);
+    expect(canControlClock("boxSekretariat")).toBe(false);
+    expect(canControlClock("boxBortre")).toBe(false);
+    expect(canControlClock(null)).toBe(false);
+    expect(canControlClock(undefined)).toBe(false);
+  });
+});
 
 describe("periodlogik", () => {
   it("byter sida varje period och låter OT räknas som ny period", () => {

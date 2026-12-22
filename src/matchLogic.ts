@@ -112,6 +112,14 @@ export function sideForRole(role: RoleKey): SideKey | null {
   return null;
 }
 
+/**
+ * Samma behörighet som för klockan: bara tidtagare och OVR får styra tiden.
+ * Saknad roll ger ingen behörighet. Rollen fylls inte i tyst.
+ */
+export function canControlClock(role: RoleKey | null | undefined): boolean {
+  return role === "tidtagare" || role === "ovr";
+}
+
 /** Standardlängd för en ordinarie period, i sekunder. */
 export const DEFAULT_PERIOD_LEN = 20 * 60;
 /** Standardlängd för förlängning, i sekunder. */
