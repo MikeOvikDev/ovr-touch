@@ -7,6 +7,7 @@ import {
 import { useMatchUi } from "../state/MatchUiContext";
 import { READY_KEY } from "../pilot/modeFromDemo";
 import { META_MATCH_READY_AT, STORE_META, idbPut } from "../idb";
+import { containsContactDetail } from "../pilot/contactGuard";
 
 export function PrepView() {
   const { theme, state, tab, setTab, periodLen, numPeriods, phase, officials, homeDefendsP1, patchState, startMatch, setLineupTeam, cardStyle, btnBase } = useMatchUi();
@@ -77,6 +78,7 @@ export function PrepView() {
                     disabled={!!state.officialsOk}
                     value={officials[i]}
                     onChange={(e: ChangeEvent<HTMLInputElement>) => {
+                      if (containsContactDetail(e.target.value)) return;
                       const next = [...officials];
                       next[i] = e.target.value;
                       patchState({ officials: next });

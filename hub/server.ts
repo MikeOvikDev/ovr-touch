@@ -7,6 +7,9 @@ import type { PilotRole } from "../src/domain/roles.ts";
 import { isPilotRole } from "../src/domain/roles.ts";
 import { isSafeMatchId } from "./matchId.ts";
 import { retentionRequestAllowed } from "./access.ts";
+import { containsContactDetail } from "./contactGuard.ts";
+import { allocatePseudonym } from "./pseudonym.ts";
+import { HubRealtime } from "./realtime.ts";
 
 const dataDir = process.env.OVR_DATA_DIR ?? "/data";
 const port = Number(process.env.OVR_HUB_PORT ?? "8787");
@@ -68,7 +71,8 @@ function validCreateBody(body: Record<string, unknown>): body is {
 
 export function createHubServer(hub?: HubStore) {
   const active = hub ?? hubStore();
-  return createServer(async (req, res) => {
+  const realtime = new HubRealtime(active);
+  const server = createServer(async (req, res) => {
     try {
       const url = new URL(req.url ?? "/", "http://hub.local");
       if (req.method === "GET" && url.pathname === "/api/health") {
@@ -86,6 +90,10 @@ export function createHubServer(hub?: HubStore) {
       }
       if (req.method === "POST" && url.pathname === "/api/matches") {
         const body = (await readBody(req)) as Record<string, unknown>;
+        if (containsContactDetail(body)) {
+          send(res, 400, { ok: false, code: "ERR_CONTACT" });
+          return;
+        }
         if (!validCreateBody(body)) {
           send(res, 400, { ok: false, code: "ERR_SCHEMA" });
           return;
@@ -100,6 +108,10 @@ export function createHubServer(hub?: HubStore) {
       }
       if (req.method === "POST" && url.pathname === "/api/session") {
         const body = (await readBody(req)) as { matchId?: unknown; role?: unknown; deviceId?: unknown };
+        if (containsContactDetail(body)) {
+          send(res, 400, { ok: false, code: "ERR_CONTACT" });
+          return;
+        }
         if (!isSafeMatchId(body.matchId) || !isPilotRole(body.role) || typeof body.deviceId !== "string" || body.deviceId.length === 0) {
           send(res, 400, { ok: false, code: "ERR_SCHEMA" });
           return;
@@ -109,14 +121,15 @@ export function createHubServer(hub?: HubStore) {
           return;
         }
         const token = randomBytes(32).toString("hex");
+        const pseudonym = allocatePseudonym(active, body.matchId);
         active.sessions.set(token, {
           matchId: body.matchId,
           role: body.role as PilotRole,
-          pseudonym: "p-" + body.role + "-" + body.deviceId.slice(0, 8),
+          pseudonym,
           deviceId: body.deviceId,
           lastHeartbeatMs: Date.now(),
         });
-        send(res, 200, { token, unverifiedRole: true });
+        send(res, 200, { token, pseudonym, unverifiedRole: true });
         return;
       }
       if (req.method === "POST" && url.pathname === "/api/heartbeat") {
@@ -151,14 +164,27 @@ export function createHubServer(hub?: HubStore) {
             send(res, 409, { ok: false, code: "ERR_MATCH" });
             return;
           }
+          if (containsContactDetail(event)) {
+            send(res, 400, { ok: false, code: "ERR_CONTACT" });
+            return;
+          }
           const result = active.appendEvent(event, session, Date.now());
           if (!result.ok) {
             send(res, 409, result);
             return;
           }
+          realtime.broadcastMatch(matchId, result.event);
           send(res, 200, result);
           return;
         }
+      }
+      if (req.method === "GET" && url.pathname === "/api/matches") {
+        const matches = active.listMatchIds().map((matchId) => {
+          const meta = active.readMeta(matchId);
+          return { matchId, homeName: meta.homeName, awayName: meta.awayName, dataMode: meta.dataMode, clockInput: meta.clockInput };
+        });
+        send(res, 200, { matches });
+        return;
       }
       send(res, 404, { ok: false });
     } catch (error) {
@@ -174,6 +200,13 @@ export function createHubServer(hub?: HubStore) {
       send(res, 500, { ok: false, message: "error" });
     }
   });
+  server.on("upgrade", (req, socket) => realtime.handleUpgrade(req, socket));
+  const close = server.close.bind(server);
+  server.close = ((callback?: (err?: Error) => void) => {
+    realtime.stop();
+    return close(callback);
+  }) as typeof server.close;
+  return server;
 }
 
 if (process.env.VITEST !== "true" && process.env.OVR_HUB_AUTOSTART !== "0") {
