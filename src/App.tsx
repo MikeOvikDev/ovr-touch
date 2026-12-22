@@ -1,6 +1,7 @@
 import { ClockBar } from "./components/ClockBar";
 import { ClockSourceCard } from "./components/ClockSourceCard";
 import { DemoHeader } from "./components/DemoHeader";
+import { PilotBanner } from "./pilot/PilotBanner";
 import { PwaUpdateBar } from "./components/PwaUpdateBar";
 import { SyncBar } from "./components/SyncBar";
 import { TabNav } from "./components/TabNav";
@@ -72,6 +73,7 @@ function AppShell() {
           </div>
         )}
         <DemoHeader />
+        <PilotBanner />
         <IntroView />
         <TabNav />
         <PrepView />

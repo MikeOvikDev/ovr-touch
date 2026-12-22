@@ -3,11 +3,20 @@ import {
   formatClock,
 } from "../matchLogic";
 import { isSpeakerAcked, unreadSpeakerEvents } from "../roleUx";
+import { deriveAnnouncements } from "../domain/announcements";
+import { DEFAULT_SERIES_RULES } from "../domain/seriesRules";
+import { matchEventsToPilotLog } from "../pilot/mapEvents";
 import { useMatchUi } from "../state/MatchUiContext";
 
 export function SpeakerView() {
   const { theme, state, tab, pause, formatSpeakerText, speakerEvents, cardStyle, btnBase, dispatch } = useMatchUi();
   const unread = unreadSpeakerEvents(speakerEvents, state.speakerAckedIds);
+  const derived = deriveAnnouncements(matchEventsToPilotLog(state.events), DEFAULT_SERIES_RULES, {
+    homeName: TEAM_NAMES.home,
+    awayName: TEAM_NAMES.away,
+    clockInput: state.clockInput ?? "simulated",
+  });
+  const derivedUnread = derived.unread.filter((item) => !(state.speakerAckedIds ?? []).includes(item.announcementKey));
   const current = unread[0];
   const ackedHistory = speakerEvents.filter((ev) => isSpeakerAcked(ev.id, state.speakerAckedIds));
   return (
@@ -29,11 +38,13 @@ export function SpeakerView() {
                 {unread.length > 0 ? " · " + unread.length + " kvar att läsa" : ""}
               </div>
               <div style={{ fontSize: 28, fontWeight: 700, lineHeight: 1.3 }}>
-                {current
-                  ? formatSpeakerText(current)
-                  : speakerEvents.length > 0
-                    ? "Alla utrop är kvitterade. Väntar på nästa händelse."
-                    : "Väntar på nästa mål eller utvisning. Ställning 0–0."}
+                {derivedUnread[0]
+                  ? derivedUnread[0].text
+                  : current
+                    ? formatSpeakerText(current)
+                    : speakerEvents.length > 0
+                      ? "Alla utrop är kvitterade. Väntar på nästa händelse."
+                      : "Väntar på nästa mål eller utvisning. Ställning 0–0."}
               </div>
               {current && (
                 <button
