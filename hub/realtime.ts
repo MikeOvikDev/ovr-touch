@@ -3,9 +3,12 @@ import type { IncomingMessage } from "node:http";
 import type { Duplex } from "node:stream";
 import type { PilotEvent } from "../src/domain/events.ts";
 import { hubClockState, type HubClockState } from "./clockState.ts";
+import { containsContactDetail } from "./contactGuard.ts";
 import type { HubStore, StoredEvent } from "./store.ts";
 
 const WS_MAGIC = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
+export const MAX_WS_FRAME_BYTES = 1024 * 1024;
+const CLOCK_BROADCAST_MS = 12_000;
 
 interface Client {
   socket: Duplex;
@@ -18,22 +21,47 @@ function acceptKey(key: string): string {
   return createHash("sha1").update(key + WS_MAGIC).digest("base64");
 }
 
-function encodeText(text: string): Buffer {
-  const payload = Buffer.from(text, "utf8");
+export function encodeFrame(opcode: number, payload: Buffer): Buffer {
+  if (payload.length > MAX_WS_FRAME_BYTES) throw new Error("FRAME_TOO_LARGE");
   if (payload.length < 126) {
-    return Buffer.concat([Buffer.from([0x81, payload.length]), payload]);
+    return Buffer.concat([Buffer.from([0x80 | opcode, payload.length]), payload]);
   }
-  const header = Buffer.alloc(4);
-  header[0] = 0x81;
-  header[1] = 126;
-  header.writeUInt16BE(payload.length, 2);
+  if (payload.length < 65536) {
+    const header = Buffer.alloc(4);
+    header[0] = 0x80 | opcode;
+    header[1] = 126;
+    header.writeUInt16BE(payload.length, 2);
+    return Buffer.concat([header, payload]);
+  }
+  const header = Buffer.alloc(10);
+  header[0] = 0x80 | opcode;
+  header[1] = 127;
+  header.writeBigUInt64BE(BigInt(payload.length), 2);
   return Buffer.concat([header, payload]);
 }
 
-function decodeFrames(buffer: Buffer): { messages: string[]; rest: Buffer; closed: boolean } {
+export function encodeText(text: string): Buffer {
+  return encodeFrame(0x1, Buffer.from(text, "utf8"));
+}
+
+function encodeClose(code: number): Buffer {
+  const payload = Buffer.alloc(2);
+  payload.writeUInt16BE(code, 0);
+  return encodeFrame(0x8, payload);
+}
+
+export function decodeFrames(buffer: Buffer): {
+  messages: string[];
+  pings: Buffer[];
+  rest: Buffer;
+  closed: boolean;
+  tooBig: boolean;
+} {
   const messages: string[] = [];
+  const pings: Buffer[] = [];
   let offset = 0;
   let closed = false;
+  let tooBig = false;
   while (offset + 2 <= buffer.length) {
     const first = buffer[offset] ?? 0;
     const second = buffer[offset + 1] ?? 0;
@@ -46,7 +74,17 @@ function decodeFrames(buffer: Buffer): { messages: string[]; rest: Buffer; close
       length = buffer.readUInt16BE(offset + 2);
       header = 4;
     } else if (length === 127) {
-      closed = true;
+      if (offset + 10 > buffer.length) break;
+      const wide = buffer.readBigUInt64BE(offset + 2);
+      if (wide > BigInt(MAX_WS_FRAME_BYTES)) {
+        tooBig = true;
+        break;
+      }
+      length = Number(wide);
+      header = 10;
+    }
+    if (length > MAX_WS_FRAME_BYTES) {
+      tooBig = true;
       break;
     }
     const maskLen = masked ? 4 : 0;
@@ -61,9 +99,10 @@ function decodeFrames(buffer: Buffer): { messages: string[]; rest: Buffer; close
       closed = true;
       break;
     }
+    if (opcode === 0x9) pings.push(payload);
     if (opcode === 0x1) messages.push(payload.toString("utf8"));
   }
-  return { messages, rest: buffer.subarray(offset), closed };
+  return { messages, pings, rest: buffer.subarray(offset), closed, tooBig };
 }
 
 export class HubRealtime {
@@ -73,7 +112,7 @@ export class HubRealtime {
 
   constructor(store: HubStore) {
     this.store = store;
-    this.timer = setInterval(() => this.broadcastClocks(), 1000);
+    this.timer = setInterval(() => this.broadcastClocks(), CLOCK_BROADCAST_MS);
     this.timer.unref();
   }
 
@@ -134,14 +173,31 @@ export class HubRealtime {
 
   private onData(client: Client, chunk: Buffer): void {
     client.buffer = Buffer.concat([client.buffer, chunk]);
+    if (client.buffer.length > MAX_WS_FRAME_BYTES + 14) {
+      this.closeTooBig(client);
+      return;
+    }
     const decoded = decodeFrames(client.buffer);
     client.buffer = decoded.rest;
+    if (decoded.tooBig) {
+      this.closeTooBig(client);
+      return;
+    }
+    for (const ping of decoded.pings) {
+      if (!client.socket.destroyed) client.socket.write(encodeFrame(0xa, ping));
+    }
     if (decoded.closed) {
       client.socket.end();
       this.clients.delete(client);
       return;
     }
     for (const message of decoded.messages) this.onMessage(client, message);
+  }
+
+  private closeTooBig(client: Client): void {
+    if (!client.socket.destroyed) client.socket.write(encodeClose(1009));
+    client.socket.end();
+    this.clients.delete(client);
   }
 
   private onMessage(client: Client, raw: string): void {
@@ -184,6 +240,11 @@ export class HubRealtime {
         this.send(client, JSON.stringify({ type: "error", code: "ERR_ROLE" }));
         return;
       }
+      active.lastHeartbeatMs = Date.now();
+      if (containsContactDetail(body.event)) {
+        this.send(client, JSON.stringify({ type: "nack", eventId: body.event.id, code: "ERR_CONTACT", message: "E-post och telefonnummer tas inte emot." }));
+        return;
+      }
       const result = this.store.appendEvent(body.event, active, Date.now());
       if (!result.ok) {
         this.send(client, JSON.stringify({ type: "nack", eventId: body.event.id, code: result.code, message: result.message }));
@@ -194,12 +255,19 @@ export class HubRealtime {
       return;
     }
     if (body.type === "ping") {
+      const active = this.store.sessions.get(client.token);
+      if (active) active.lastHeartbeatMs = Date.now();
       this.send(client, JSON.stringify({ type: "pong", clock: client.matchId ? hubClockState(this.store, client.matchId, Date.now()) : null }));
     }
   }
 
   private send(client: Client, text: string): void {
     if (client.socket.destroyed) return;
+    const payload = Buffer.from(text, "utf8");
+    if (payload.length > MAX_WS_FRAME_BYTES) {
+      this.closeTooBig(client);
+      return;
+    }
     client.socket.write(encodeText(text));
   }
 }
