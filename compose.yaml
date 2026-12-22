@@ -7,3 +7,22 @@ services:
     volumes:
       - ${OVR_HOST_DATA_DIR:-./ovr-touch-hub-data}:/data
     restart: unless-stopped
+
+  caddy:
+    profiles: ["lan"]
+    image: caddy:2.10.2
+    depends_on:
+      - hub
+    ports:
+      - "${OVR_LAN_BIND:?Sätt OVR_LAN_BIND till MacBookens LAN-IP}:443:443"
+    environment:
+      OVR_TLS_HOSTS: ${OVR_TLS_HOSTS:?Sätt OVR_TLS_HOSTS}
+      OVR_TLS_CERT: /certs/lan.pem
+      OVR_TLS_KEY: /certs/lan-key.pem
+      OVR_HUB_UPSTREAM: hub:8787
+      OVR_STATIC_ROOT: /srv
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./certs:/certs:ro
+      - ./dist:/srv:ro
+    restart: unless-stopped
