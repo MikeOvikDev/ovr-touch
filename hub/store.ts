@@ -8,8 +8,10 @@ import { projectMatch } from "../src/domain/projection.ts";
 import { seriesRulesFor } from "../src/domain/seriesRules.ts";
 import { validateEvent, type ValidationContext } from "../src/domain/validate.ts";
 import type { PilotRole } from "../src/domain/roles.ts";
+import { canonicalJson } from "./canonical.ts";
 import { eventHash, genesisHash } from "./hashChain.ts";
 import { detectKeyBinding, MatchKeyStore } from "./keys.ts";
+import { assertSafeMatchId, isSafeMatchId } from "./matchId.ts";
 
 export interface StoredEvent extends PilotEvent {
   hubSeq: number;
@@ -45,53 +47,51 @@ function decryptJson<T>(key: Buffer, packed: string): T {
 export class HubStore {
   readonly dataDir: string;
   readonly keys: MatchKeyStore;
-  readonly db: DatabaseSync;
+  readonly securityDb: DatabaseSync;
   readonly sessions = new Map<string, HubSession>();
 
   constructor(dataDir: string) {
     this.dataDir = dataDir;
     mkdirSync(join(dataDir, "matches"), { recursive: true });
     this.keys = new MatchKeyStore(dataDir);
-    this.db = new DatabaseSync(join(dataDir, "hub.sqlite"));
-    this.db.exec("PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL;");
-    this.db.exec(`
-      CREATE TABLE IF NOT EXISTS matches (
-        match_id TEXT PRIMARY KEY,
-        meta_enc TEXT NOT NULL,
-        created_at TEXT NOT NULL,
-        signed_submitted_at TEXT,
-        last_hash TEXT NOT NULL
-      );
-      CREATE TABLE IF NOT EXISTS events (
-        match_id TEXT NOT NULL,
-        event_id TEXT NOT NULL,
-        hub_seq INTEGER NOT NULL,
-        payload_enc TEXT NOT NULL,
-        prev_hash TEXT NOT NULL,
-        hash TEXT NOT NULL,
-        PRIMARY KEY (match_id, event_id)
-      );
+    this.securityDb = new DatabaseSync(join(dataDir, "security.sqlite"));
+    this.securityDb.exec("PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL;");
+    this.securityDb.exec(`
       CREATE TABLE IF NOT EXISTS security_log (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         at TEXT NOT NULL,
         match_id TEXT NOT NULL,
         role TEXT NOT NULL,
-        pseudonym TEXT NOT NULL,
-        announcement_key TEXT
+        pseudonym TEXT NOT NULL
       );
     `);
   }
 
   matchDbPath(matchId: string): string {
-    return join(this.dataDir, "matches", matchId + ".db");
+    return join(this.dataDir, "matches", assertSafeMatchId(matchId) + ".db");
+  }
+
+  matchExists(matchId: string): boolean {
+    return isSafeMatchId(matchId) && existsSync(this.matchDbPath(matchId)) && existsSync(this.keys.wrappedPath(matchId));
+  }
+
+  openMatchDb(matchId: string): DatabaseSync {
+    const db = new DatabaseSync(this.matchDbPath(matchId));
+    db.exec("PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL;");
+    return db;
   }
 
   listMatchIds(): string[] {
-    const rows = this.db.prepare("SELECT match_id FROM matches").all() as Array<{ match_id: string }>;
-    return rows.map((row) => row.match_id);
+    const dir = join(this.dataDir, "matches");
+    if (!existsSync(dir)) return [];
+    return readdirSync(dir)
+      .filter((name) => name.endsWith(".db"))
+      .map((name) => name.slice(0, -3))
+      .filter((id) => isSafeMatchId(id));
   }
 
-  createMatch(request: CreateMatchRequest, createdAt: string): ReturnType<typeof createMatch> {
+  createMatch(request: CreateMatchRequest, createdAt: string, clockInput: "simulated" | "manual" = "simulated"): ReturnType<typeof createMatch> {
+    assertSafeMatchId(request.matchId);
     const binding = detectKeyBinding();
     const created = createMatch(request, binding);
     if (!created.ok) return created;
@@ -103,34 +103,47 @@ export class HubStore {
       createdAt,
       homeName: request.homeName,
       awayName: request.awayName,
-      clockInput: "simulated",
+      clockInput,
       settingsOk: true,
       officialsOk: true,
       sidesOk: true,
     };
-    this.db
-      .prepare("INSERT INTO matches (match_id, meta_enc, created_at, last_hash) VALUES (?, ?, ?, ?)")
-      .run(request.matchId, encryptJson(key, meta), createdAt, genesisHash(request.matchId));
-    const matchDb = new DatabaseSync(this.matchDbPath(request.matchId));
-    matchDb.exec("PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL;");
-    matchDb.exec("CREATE TABLE events (hub_seq INTEGER PRIMARY KEY, event_id TEXT UNIQUE, payload_enc TEXT NOT NULL);");
+    const matchDb = this.openMatchDb(request.matchId);
+    matchDb.exec(`
+      CREATE TABLE meta (k TEXT PRIMARY KEY, v TEXT NOT NULL);
+      CREATE TABLE events (
+        hub_seq INTEGER PRIMARY KEY,
+        event_id TEXT UNIQUE NOT NULL,
+        payload_enc TEXT NOT NULL,
+        prev_hash TEXT NOT NULL,
+        hash TEXT NOT NULL
+      );
+    `);
+    matchDb.prepare("INSERT INTO meta (k, v) VALUES (?, ?)").run("meta_enc", encryptJson(key, meta));
+    matchDb.prepare("INSERT INTO meta (k, v) VALUES (?, ?)").run("created_at", createdAt);
+    matchDb.prepare("INSERT INTO meta (k, v) VALUES (?, ?)").run("last_hash", genesisHash(request.matchId));
+    matchDb.prepare("INSERT INTO meta (k, v) VALUES (?, ?)").run("signed_submitted_at", "");
     matchDb.close();
     return created;
   }
 
   readMeta(matchId: string): MatchMeta {
-    const row = this.db.prepare("SELECT meta_enc FROM matches WHERE match_id = ?").get(matchId) as
-      | { meta_enc: string }
-      | undefined;
+    if (!this.matchExists(matchId)) throw new Error("MATCH_NOT_FOUND");
+    const db = this.openMatchDb(matchId);
+    const row = db.prepare("SELECT v FROM meta WHERE k = ?").get("meta_enc") as { v: string } | undefined;
+    db.close();
     if (!row) throw new Error("MATCH_NOT_FOUND");
-    return decryptJson<MatchMeta>(this.keys.unwrapMatchKey(matchId), row.meta_enc);
+    return decryptJson<MatchMeta>(this.keys.unwrapMatchKey(matchId), row.v);
   }
 
   readEvents(matchId: string): StoredEvent[] {
+    if (!this.matchExists(matchId)) throw new Error("MATCH_NOT_FOUND");
     const key = this.keys.unwrapMatchKey(matchId);
-    const rows = this.db
-      .prepare("SELECT payload_enc, prev_hash, hash, hub_seq FROM events WHERE match_id = ? ORDER BY hub_seq ASC")
-      .all(matchId) as Array<{ payload_enc: string; prev_hash: string; hash: string; hub_seq: number }>;
+    const db = this.openMatchDb(matchId);
+    const rows = db
+      .prepare("SELECT payload_enc, prev_hash, hash, hub_seq FROM events ORDER BY hub_seq ASC")
+      .all() as Array<{ payload_enc: string; prev_hash: string; hash: string; hub_seq: number }>;
+    db.close();
     return rows.map((row) => {
       const event = decryptJson<PilotEvent>(key, row.payload_enc);
       return { ...event, hubSeq: row.hub_seq, prev_hash: row.prev_hash, hash: row.hash };
@@ -151,72 +164,100 @@ export class HubStore {
     session: HubSession,
     nowMs: number
   ): { ok: true; event: StoredEvent } | { ok: false; code: string; message: string } {
-    const existing = this.db
-      .prepare("SELECT payload_enc, hub_seq, prev_hash, hash FROM events WHERE match_id = ? AND event_id = ?")
-      .get(event.matchId, event.id) as
-      | { payload_enc: string; hub_seq: number; prev_hash: string; hash: string }
-      | undefined;
+    if (!isSafeMatchId(event.matchId) || event.matchId !== session.matchId) {
+      return { ok: false, code: "ERR_MATCH", message: "Händelsen hör inte till sessionens match." };
+    }
+    if (!this.matchExists(event.matchId)) {
+      return { ok: false, code: "MATCH_NOT_FOUND", message: "Matchen finns inte." };
+    }
+
     const key = this.keys.unwrapMatchKey(event.matchId);
-    if (existing) {
-      const stored = decryptJson<PilotEvent>(key, existing.payload_enc);
-      const same = JSON.stringify({ ...stored, hubSeq: undefined }) === JSON.stringify({ ...event, hubSeq: undefined });
-      if (!same) {
-        this.writeSecurity(event.matchId, session.role, session.pseudonym, null, nowMs);
-        return { ok: false, code: "ERR_EVENT_CONFLICT", message: "Samma event_id med annan payload." };
+    const db = this.openMatchDb(event.matchId);
+    try {
+      const existing = db
+        .prepare("SELECT payload_enc, hub_seq, prev_hash, hash FROM events WHERE event_id = ?")
+        .get(event.id) as { payload_enc: string; hub_seq: number; prev_hash: string; hash: string } | undefined;
+      if (existing) {
+        const stored = decryptJson<PilotEvent>(key, existing.payload_enc);
+        const left = { ...stored, hubSeq: undefined, unverifiedRole: undefined };
+        const right = { ...event, hubSeq: undefined, unverifiedRole: undefined };
+        if (canonicalJson(left) !== canonicalJson(right)) {
+          this.writeSecurity(event.matchId, session.role, session.pseudonym, nowMs);
+          return { ok: false, code: "ERR_EVENT_CONFLICT", message: "Samma event_id med annan payload." };
+        }
+        return {
+          ok: true,
+          event: { ...stored, hubSeq: existing.hub_seq, prev_hash: existing.prev_hash, hash: existing.hash },
+        };
       }
-      return {
-        ok: true,
-        event: { ...stored, hubSeq: existing.hub_seq, prev_hash: existing.prev_hash, hash: existing.hash },
+
+      const meta = this.readMeta(event.matchId);
+      const log = this.readEvents(event.matchId);
+      const rules = seriesRulesFor(meta.rulesVersion);
+      const projection = projectMatch(log, rules, meta);
+      const ctx: ValidationContext = {
+        projection,
+        sessionRole: session.role,
+        sessionPseudonym: session.pseudonym,
+        nowMonotonicMs: nowMs,
+        speakerSessionActive: this.speakerActive(event.matchId, nowMs),
+        recoveryPending: projection.recoveryPending,
+        meta,
       };
+      const valid = validateEvent(event, ctx);
+      if (!valid.ok) {
+        this.writeSecurity(event.matchId, session.role, session.pseudonym, nowMs);
+        return valid;
+      }
+
+      const hubSeq = (log.at(-1)?.hubSeq ?? 0) + 1;
+      const prev = (db.prepare("SELECT v FROM meta WHERE k = ?").get("last_hash") as { v: string }).v;
+      const storedEvent: PilotEvent = { ...event, hubSeq, unverifiedRole: true };
+      const hash = eventHash(prev, storedEvent);
+      db.exec("BEGIN");
+      try {
+        db.prepare("INSERT INTO events (hub_seq, event_id, payload_enc, prev_hash, hash) VALUES (?, ?, ?, ?, ?)").run(
+          hubSeq,
+          event.id,
+          encryptJson(key, storedEvent),
+          prev,
+          hash
+        );
+        db.prepare("UPDATE meta SET v = ? WHERE k = ?").run(hash, "last_hash");
+        db.exec("COMMIT");
+      } catch (error) {
+        db.exec("ROLLBACK");
+        throw error;
+      }
+
+      if (event.type === "speaker_ack" && event.actorRole === "ovr" && event.onBehalfOf === "speaker") {
+        this.writeSecurity(event.matchId, "ovr", event.actorPseudonym, nowMs);
+      }
+
+      return { ok: true, event: { ...storedEvent, hubSeq, prev_hash: prev, hash } };
+    } finally {
+      db.close();
     }
-
-    const meta = this.readMeta(event.matchId);
-    const log = this.readEvents(event.matchId);
-    const rules = seriesRulesFor(meta.rulesVersion);
-    const projection = projectMatch(log, rules, meta);
-    const ctx: ValidationContext = {
-      projection,
-      sessionRole: session.role,
-      sessionPseudonym: session.pseudonym,
-      nowMonotonicMs: nowMs,
-      speakerSessionActive: this.speakerActive(event.matchId, nowMs),
-      recoveryPending: projection.recoveryPending,
-      meta,
-    };
-    const valid = validateEvent(event, ctx);
-    if (!valid.ok) {
-      this.writeSecurity(event.matchId, session.role, session.pseudonym, event.announcementKey ?? null, nowMs);
-      return valid;
-    }
-
-    const hubSeq = (log.at(-1)?.hubSeq ?? 0) + 1;
-    const prev =
-      (this.db.prepare("SELECT last_hash FROM matches WHERE match_id = ?").get(event.matchId) as { last_hash: string })
-        .last_hash;
-    const storedEvent: PilotEvent = { ...event, hubSeq };
-    const hash = eventHash(prev, storedEvent);
-    this.db
-      .prepare(
-        "INSERT INTO events (match_id, event_id, hub_seq, payload_enc, prev_hash, hash) VALUES (?, ?, ?, ?, ?, ?)"
-      )
-      .run(event.matchId, event.id, hubSeq, encryptJson(key, storedEvent), prev, hash);
-    this.db.prepare("UPDATE matches SET last_hash = ? WHERE match_id = ?").run(hash, event.matchId);
-
-    if (event.type === "speaker_ack" && event.actorRole === "ovr" && event.onBehalfOf === "speaker") {
-      this.writeSecurity(event.matchId, "ovr", event.actorPseudonym, event.announcementKey ?? null, nowMs);
-    }
-
-    return { ok: true, event: { ...storedEvent, hubSeq, prev_hash: prev, hash } };
   }
 
-  writeSecurity(matchId: string, role: string, pseudonym: string, announcementKey: string | null, nowMs: number): void {
-    this.db
-      .prepare("INSERT INTO security_log (at, match_id, role, pseudonym, announcement_key) VALUES (?, ?, ?, ?, ?)")
-      .run(new Date(nowMs).toISOString(), matchId, role, pseudonym, announcementKey);
+  writeSecurity(matchId: string, role: string, pseudonym: string, nowMs: number): void {
+    this.securityDb
+      .prepare("INSERT INTO security_log (at, match_id, role, pseudonym) VALUES (?, ?, ?, ?)")
+      .run(new Date(nowMs).toISOString(), matchId, role, pseudonym);
   }
 
   markSubmitted(matchId: string, at: string): void {
-    this.db.prepare("UPDATE matches SET signed_submitted_at = ? WHERE match_id = ?").run(at, matchId);
+    if (!this.matchExists(matchId)) throw new Error("MATCH_NOT_FOUND");
+    const db = this.openMatchDb(matchId);
+    db.prepare("UPDATE meta SET v = ? WHERE k = ?").run(at, "signed_submitted_at");
+    db.close();
+  }
+
+  submittedAt(matchId: string): string | null {
+    const db = this.openMatchDb(matchId);
+    const row = db.prepare("SELECT v FROM meta WHERE k = ?").get("signed_submitted_at") as { v: string } | undefined;
+    db.close();
+    return row?.v ? row.v : null;
   }
 
   purgeMatch(matchId: string): void {
@@ -230,16 +271,25 @@ export class HubStore {
         if (existsSync(file)) unlinkSync(file);
       }
     }
-    this.db.prepare("DELETE FROM events WHERE match_id = ?").run(matchId);
-    this.db.prepare("DELETE FROM matches WHERE match_id = ?").run(matchId);
     this.keys.destroyMatchKey(matchId);
   }
 
   refuseMigrateIfMatchesExist(): { ok: true } | { ok: false; reason: string } {
-    const files = existsSync(join(this.dataDir, "matches")) ? readdirSync(join(this.dataDir, "matches")) : [];
-    if (this.listMatchIds().length > 0 || files.length > 0) {
+    if (this.listMatchIds().length > 0) {
       return { ok: false, reason: "Migrering vägras så länge någon matchfil finns." };
     }
     return { ok: true };
+  }
+
+  tryDecryptWithoutKey(matchId: string): boolean {
+    const path = this.matchDbPath(matchId);
+    if (!existsSync(path)) return false;
+    try {
+      this.keys.unwrapMatchKey(matchId);
+      this.readEvents(matchId);
+      return true;
+    } catch {
+      return false;
+    }
   }
 }
