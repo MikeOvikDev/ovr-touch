@@ -1,18 +1,11 @@
-import { MATCH_MODE_LABELS, type MatchMode } from "../domain/matchMode";
+import { MATCH_MODE_LABELS } from "../domain/matchMode";
 import { useMatchUi } from "../state/MatchUiContext";
-
-export function modeFromDemo(phase: string | undefined, clockRunning: boolean, pauseActive: boolean): MatchMode {
-  if (phase === "end") return "AVSLUTAD";
-  if (phase === "prep") return "FORBEREDELSE";
-  if (pauseActive) return "PERIODPAUS";
-  if (clockRunning) return "KLOCKAN_GAR";
-  if (phase === "match") return "KLOCKAN_STOPPAD";
-  return "FORBEREDELSE";
-}
+import { modeFromDemo, READY_KEY } from "./modeFromDemo";
 
 export function PilotBanner() {
   const { theme, state, clockRunning, pause } = useMatchUi();
-  const mode = modeFromDemo(state.phase, clockRunning, pause.active);
+  const ready = typeof localStorage !== "undefined" && localStorage.getItem(READY_KEY) === "1" && state.phase === "prep";
+  const mode = modeFromDemo(state.phase, clockRunning, pause.active, ready);
   return (
     <div
       role="status"

@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { STORAGE_KEY } from "../demoData";
-import { STORE_OUTBOX, STORE_QUARANTINE, idbPut, resetOvrDb } from "../idb";
+import { STORE_OUTBOX, STORE_QUARANTINE, STORE_META, META_MATCH_CREATED_AT, idbPut, resetOvrDb } from "../idb";
 import {
   DETAIL_POSITIONS_KEY,
   ROLE_TICKET_KEY,
@@ -8,6 +8,7 @@ import {
   clientStoresAreEmpty,
   purgeClientMatchStores,
   runClientRetention,
+  runClientRetentionOnStartup,
 } from "./clientRetention";
 import { CLIENT_AFTER_SUBMIT_MS, CLIENT_HARD_LIMIT_MS } from "../domain/retention";
 
@@ -88,5 +89,20 @@ describe("klientgallring", () => {
     });
     expect(purged).toBe(false);
     await purgeClientMatchStores();
+  });
+
+  it("P9-1 sparad match äldre än 7 dagar töms vid uppstart", async () => {
+    await fillStores();
+    const created = Date.now() - (CLIENT_HARD_LIMIT_MS + 60_000);
+    await idbPut(STORE_META, created, META_MATCH_CREATED_AT);
+    const purged = await runClientRetentionOnStartup(Date.now());
+    expect(purged).toBe(true);
+    expect(await clientStoresAreEmpty()).toBe(true);
+  });
+
+  it("P9-3 tomhetskontroll kräver att kv och meta också är tomma", async () => {
+    await fillStores();
+    await purgeClientMatchStores();
+    expect(await clientStoresAreEmpty()).toBe(true);
   });
 });

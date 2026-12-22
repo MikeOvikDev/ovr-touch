@@ -489,7 +489,7 @@ export function matchReducer(state: DemoState, action: MatchAction): DemoState {
       if (action.event.type === "clock" && !clockWriteAllowed(state, action.event.actorRole)) return state;
       return withPrepended(state, action.event);
     case "ack_speaker": {
-      if (!state.events.some((event) => event.id === action.eventId)) return state;
+      if (!action.eventId) return state;
       const current = state.speakerAckedIds ?? [];
       if (current.includes(action.eventId)) return state;
       return { ...state, speakerAckedIds: [...current, action.eventId] };

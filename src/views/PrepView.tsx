@@ -5,9 +5,13 @@ import {
   type SideKey,
 } from "../matchLogic";
 import { useMatchUi } from "../state/MatchUiContext";
+import { READY_KEY } from "../pilot/modeFromDemo";
+import { META_MATCH_READY_AT, STORE_META, idbPut } from "../idb";
 
 export function PrepView() {
   const { theme, state, tab, setTab, periodLen, numPeriods, phase, officials, homeDefendsP1, patchState, startMatch, setLineupTeam, cardStyle, btnBase } = useMatchUi();
+  const ready = typeof localStorage !== "undefined" && localStorage.getItem(READY_KEY) === "1";
+  const prepOk = !!(state.homeLocked && state.awayLocked && state.settingsOk && state.officialsOk && state.sidesOk);
   return (
     <>
         {tab === "match" && phase === "prep" && (
@@ -83,9 +87,23 @@ export function PrepView() {
               ))}
             </div>
 
+            {state.role === "ovr" && (
+              <button
+                type="button"
+                disabled={!prepOk || ready}
+                onClick={() => {
+                  localStorage.setItem(READY_KEY, "1");
+                  void idbPut(STORE_META, Date.now(), META_MATCH_READY_AT);
+                  patchState({});
+                }}
+                style={{ ...btnBase, minHeight: 56, fontSize: 16, fontWeight: 700 }}
+              >
+                {ready ? "Klar för start – inväntar nedsläpp" : "Klar för start"}
+              </button>
+            )}
             <button
               type="button"
-              disabled={!(state.homeLocked && state.awayLocked && state.settingsOk && state.officialsOk && state.sidesOk)}
+              disabled={!prepOk || !ready || (state.role !== "tidtagare" && state.role !== "ovr")}
               onClick={startMatch}
               style={{
                 ...btnBase,
@@ -95,7 +113,7 @@ export function PrepView() {
                 background: theme.fill.primary,
                 color: theme.text.onPrimary,
                 border: "none",
-                opacity: state.homeLocked && state.awayLocked && state.settingsOk && state.officialsOk && state.sidesOk ? 1 : 0.5,
+                opacity: prepOk && ready && (state.role === "tidtagare" || state.role === "ovr") ? 1 : 0.5,
               }}
             >
               Starta match
