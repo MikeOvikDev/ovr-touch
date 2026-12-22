@@ -1,0 +1,167 @@
+# Internt LAN-test av OVR Touch
+
+Den här guiden är för Mikael. Den bygger vidare på `INSTALL.md` och upprepar inte LA3 och LA4 i detalj. Läs `INSTALL.md` först och gör kontrollerna där innan du startar.
+
+Testet är ett internt demoläge. Live-läget är tekniskt spärrat. Hubben och klienten vägrar `dataMode: "live"` med `HW_KEY_REQUIRED`.
+
+## Innan du börjar
+
+- Kör bara på hemmets LAN. Använd privata telefoner eller bolagets telefoner.
+- Använd inga kommunala enheter. Använd inte kommunens nät och inte ett gästnät.
+- Använd bara påhittade lag, spelare, konton och visningsnamn. Exempel: Hemmalaget, Bortalaget, Domare 1.
+- Använd inga riktiga e-postadresser och inga telefonnummer. Appen tar inte emot sådana uppgifter.
+- Spela inte in testet, varken i HiNoter eller i någon annan molntjänst.
+- Ta inga skärmdumpar som visar riktiga namn.
+- V12 är inte gjord. Regelhänvisningar och regelnummer visas som **overifierad**.
+- Certifikatets och CA:ns privata nycklar får aldrig hamna i repot eller i loggar. Kopiera bara `certs/rootCA.pem` till telefonerna.
+
+`~/ovr-touch-hub-data` ska vara undantagen från Time Machine, som `INSTALL.md` beskriver.
+
+## 1. Installation på MacBooken
+
+Gör stegen i den här ordningen på MacBook Pro 2019 (Intel).
+
+1. Kontrollera ägare och FileVault enligt `INSTALL.md` avsnitt 1.
+2. Installera Docker Desktop för Intel/amd64 och starta det.
+3. Node behövs för att bygga PWA:n. Installera Node 22 om `node -v` inte visar 22 eller senare.
+4. Installera mkcert:
+
+```bash
+brew install mkcert
+```
+
+5. Caddy körs via compose-profilen `lan`. En separat Caddy-installation behövs inte.
+6. Klona repot och gå till katalogen för den här grenen.
+7. Skapa datakatalogen och undanta den från Time Machine:
+
+```bash
+export OVR_HOST_DATA_DIR="$HOME/ovr-touch-hub-data"
+mkdir -p "$OVR_HOST_DATA_DIR"
+tmutil addexclusion "$OVR_HOST_DATA_DIR"
+tmutil isexcluded "$OVR_HOST_DATA_DIR"
+```
+
+8. Installera beroenden och bygg PWA:n:
+
+```bash
+npm ci
+npm run build
+```
+
+9. Skapa certifikatet. Skriptet skriver ut adressen telefonerna ska öppna. Det skriver inte ut nycklar:
+
+```bash
+scripts/prepare-lan-tls.sh
+```
+
+10. Starta hubben och Caddy:
+
+```bash
+scripts/start-lan-test.sh
+```
+
+Hubben ligger kvar på `127.0.0.1:8787`. Telefonerna når bara HTTPS på port 443 via Caddy. P8-10 gäller fortfarande: compose publicerar inte hubben på LAN.
+
+## 2. Lita på rotcertifikatet
+
+Kopiera bara `certs/rootCA.pem` till telefonen. Kopiera aldrig `rootCA-key.pem` eller `certs/lan-key.pem`.
+
+### iPhone
+
+1. Öppna `rootCA.pem` på telefonen, till exempel via AirDrop från MacBooken.
+2. Installera profilen: Inställningar > Profil hämtad > Installera.
+3. Slå på fullt förtroende: Inställningar > Allmänt > Om > Certifikatförtroende. Aktivera mkcert-roten.
+
+### Android
+
+1. Öppna Inställningar > Säkerhet > Kryptering och autentiseringsuppgifter > Installera ett certifikat > CA-certifikat.
+2. Välj `rootCA.pem`.
+3. Bekräfta varningen. Certifikatet gäller bara det här testet.
+
+Menynamnen skiljer sig mellan Android-versioner. Sök efter "CA-certifikat" om vägen ovan inte syns.
+
+## 3. Adress och brandvägg
+
+Telefonerna öppnar adressen som `scripts/prepare-lan-tls.sh` skrev ut, till exempel:
+
+```text
+https://192.168.1.20/ovr-touch/
+```
+
+`<värdnamn>.local` fungerar bara om telefonen slår upp `.local`.
+
+macOS-brandväggen:
+
+1. Öppna Systeminställningar > Nätverk > Brandvägg.
+2. Tillåt inkommande anslutningar för Docker. Caddy i compose lyssnar på LAN-IP:t, port 443.
+3. Öppna inte port 8787 mot nätet.
+
+Telefonerna och MacBooken ska vara på samma wifi.
+
+## 4. Testmanus för fem telefoner
+
+En roll per telefon:
+
+1. Sekreterare
+2. Tidtagare
+3. Speaker
+4. Utvisningsbås hemma
+5. Utvisningsbås borta
+
+Ingen roll är förvald.
+
+1. Sekreteraren skapar en demomatch med Hemmalaget och Bortalaget. Låt klockläget vara simulerat.
+2. De andra telefonerna väljer sin roll och ansluter till samma match.
+3. Sekreteraren trycker **Klar för start**.
+4. Tidtagaren startar klockan. Alla fem telefoner ska visa samma klocka och att klockan går.
+5. Utvisningsbåset hemma registrerar ett skott medan klockan går. Det ska gå.
+6. Sekreteraren försöker registrera mål medan klockan går. Knappen ska vara spärrad.
+7. Tidtagaren stoppar klockan.
+8. Sekreteraren registrerar mål för Hemmalaget nr 11.
+9. Sekreteraren registrerar utvisning för Bortalaget nr 10.
+10. Tidtagaren startar klockan igen. När utvisningen har räknats ned ska speakern se **Bortalaget fulltaligt** när laget blir fulltaligt. Om perioden är lång kan tidtagaren låta klockan gå tills utvisningstiden har gått.
+11. Tidtagaren ställer klockan på 01:05, startar den och låter den passera 01:00. Speakern ska se **1 minut kvar**.
+12. Tidtagaren stoppar klockan. Sekreteraren registrerar ett nytt mål för Hemmalaget medan Bortalaget har en aktiv tvåminutersutvisning. Speakern ska se mål i numerärt övertal.
+13. Stäng av wifi på speakertelefonen i några sekunder och slå på det igen. Telefonen ska återansluta och visa samma logg och klocka som de andra.
+
+I manuellt klockläge pushar tidtagaren själv utropen **1 minut kvar**, **fulltaligt** och **mål i övertal**.
+
+## 5. Felsökning
+
+- **Telefonen varnar för certifikatet.** Roten är inte installerad, eller på iPhone är Certifikatförtroende inte påslaget.
+- **Sidan laddar inte.** Kontrollera att telefonen är på samma wifi, att adressen är `https://` och att brandväggen släpper igenom Docker på port 443.
+- **`.local` fungerar inte.** Använd LAN-IP-adressen.
+- **Klockan rör sig inte.** Bara tidtagaren, eller sekreteraren som reserv, styr klockan. Kontrollera att telefonen visar Ansluten.
+- **Mål går inte att spara.** Klockan måste vara stoppad.
+- **WSS ansluter inte i iPhone Safari.** Safari kräver att sidan och WSS använder samma värd och att certifikatet är betrott. Ladda om sidan efter att förtroendet slagits på. Om anslutningen ändå faller, prova samma adress i en annan telefon och jämför.
+- **Hubben svarar inte på 8787 från en telefon.** Det är rätt. Port 8787 ska bara nås från MacBooken.
+
+## 6. Avsluta testet
+
+Det här är en övning inför tömningssignalen R17. R17 är inte införd ännu. Töm därför manuellt.
+
+1. Stoppa tjänsterna:
+
+```bash
+docker compose --profile lan down
+```
+
+2. Töm hubbens matchfiler. Kommandot tar bort matchdatabaser, WAL-filer och nycklar i datakatalogen:
+
+```bash
+export OVR_HOST_DATA_DIR="$HOME/ovr-touch-hub-data"
+rm -rf "$OVR_HOST_DATA_DIR/matches" "$OVR_HOST_DATA_DIR/keys"
+find "$OVR_HOST_DATA_DIR" -name '*.db' -o -name '*.db-wal' -o -name '*.db-shm'
+```
+
+`find` ska inte skriva ut några matchfiler. Katalogen `~/ovr-touch-hub-data` får finnas kvar, men den ska inte innehålla matcher.
+
+3. Rensa klientdata på varje telefon.
+   - iPhone Safari: Inställningar > Safari > Avancerat > Webbplatsdata. Ta bort posten för MacBookens adress. Ta också bort den installerade profilen om testet är slut: Inställningar > Allmänt > VPN och enhetshantering.
+   - Android Chrome: Inställningar > Webbplatsinställningar eller låsikonen i adressfältet > Behörigheter / Data. Rensa lagrad data för adressen. Ta bort CA-certifikatet under Säkerhet > Kryptering och autentiseringsuppgifter > Betrodda autentiseringsuppgifter > Användare, om testet är slut.
+
+4. Lämna inga certifikatnycklar i chatt, logg eller repo.
+
+## Påminnelse
+
+Bara påhittade lag, spelare, konton och visningsnamn får användas. `~/ovr-touch-hub-data` ska vara undantagen från Time Machine.
