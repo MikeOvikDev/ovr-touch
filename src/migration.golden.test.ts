@@ -58,6 +58,8 @@ const GOLDEN_MIGRATED = {
   otHomeDefends: null,
   sidesOk: false,
   role: null,
+  otSkaters: 3,
+  clockInput: "simulated",
 };
 
 describe("golden-test för migrering", () => {

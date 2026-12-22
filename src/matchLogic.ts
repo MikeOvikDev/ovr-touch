@@ -1,7 +1,15 @@
+import {
+  DEFAULT_HOCKEY_RULES,
+  hockeyRulesFromState,
+  type HockeyRulesConfig,
+} from "./rulesConfig";
+
 export type TeamKey = "home" | "away";
 export type PeriodKey = "P1" | "P2" | "P3" | "OT";
 export type SideKey = "sekretariat" | "bortre";
 export type RoleKey = "tidtagare" | "ovr" | "speaker" | "boxSekretariat" | "boxBortre";
+export type { HockeyRulesConfig };
+export { DEFAULT_HOCKEY_RULES, hockeyRulesFromState };
 
 export const SIDE_LABELS: Record<SideKey, string> = {
   sekretariat: "Sida vid sekretariatet",
@@ -104,6 +112,14 @@ export function sideForRole(role: RoleKey): SideKey | null {
   return null;
 }
 
+/**
+ * Samma behörighet som för klockan: bara tidtagare och OVR får styra tiden.
+ * Saknad roll ger ingen behörighet. Rollen fylls inte i tyst.
+ */
+export function canControlClock(role: RoleKey | null | undefined): boolean {
+  return role === "tidtagare" || role === "ovr";
+}
+
 /** Standardlängd för en ordinarie period, i sekunder. */
 export const DEFAULT_PERIOD_LEN = 20 * 60;
 /** Standardlängd för förlängning, i sekunder. */
@@ -118,6 +134,10 @@ export interface ActivePenalty {
   offence: string;
   remainingSec: number;
   countsShorthanded: boolean;
+  /** Saknas i äldre lägen och räknas då som pågående. */
+  serving?: boolean;
+  /** Ordning när utvisningen lades in. Används vid lika tid kvar. */
+  assessedSeq?: number;
 }
 
 export interface MatchEvent {
@@ -144,6 +164,15 @@ export interface MatchEvent {
   synced: boolean;
   /** Saknas i prototypens äldre händelser. Aktuell version sätts av uppcastern. */
   schemaversion?: number;
+  /** `manuell` när klocksignal saknas. Visas som `klocka: manuell`. */
+  clockSource?: "manuell" | "simulerad";
+  clockKind?: "start" | "stop" | "tick" | "adjust" | "signal_lost" | "signal_restored" | "correct";
+  /** Pekar på den klockhändelse som rättelsen gäller. Originalet ligger kvar. */
+  correctsEventId?: string;
+  /** Roll som registrerade rättelsen. Bara roll, inga namn. */
+  actorRole?: RoleKey;
+  /** Tidpunkt från en injicerad klocka, så att omspelning blir deterministisk. */
+  recordedAt?: string;
 }
 
 export interface PeriodLengths {
@@ -224,21 +253,209 @@ export function countsShorthanded(minutes: number): boolean {
   return meta ? meta.sh : true;
 }
 
+export function isPenaltyServing(penalty: ActivePenalty): boolean {
+  return penalty.serving !== false;
+}
+
+export function servingShorthandedCount(penalties: ActivePenalty[], team: TeamKey): number {
+  return penalties.filter((p) => p.team === team && p.countsShorthanded && isPenaltyServing(p)).length;
+}
+
+export function baseSkatersForPeriod(period: PeriodKey, rules: HockeyRulesConfig = DEFAULT_HOCKEY_RULES): number {
+  return period === "OT" ? rules.otSkaters : rules.regulationSkaters;
+}
+
+/**
+ * Numerär på isen.
+ * Ett lag går aldrig under minSkaters. I 3 mot 3 och vid behov i 4 mot 4
+ * lägger motståndaren till utespelare så att fördelen består (Regel 84.3 / 26).
+ */
+export function onIceStrength(
+  period: PeriodKey,
+  penalties: ActivePenalty[],
+  rules: HockeyRulesConfig = DEFAULT_HOCKEY_RULES
+): { home: number; away: number } {
+  const base = baseSkatersForPeriod(period, rules);
+  const homeSh = Math.min(rules.maxServingPerTeam, servingShorthandedCount(penalties, "home"));
+  const awaySh = Math.min(rules.maxServingPerTeam, servingShorthandedCount(penalties, "away"));
+  const homeRaw = base - homeSh;
+  const awayRaw = base - awaySh;
+  let home = Math.max(rules.minSkaters, homeRaw);
+  let away = Math.max(rules.minSkaters, awayRaw);
+  if (homeRaw < rules.minSkaters) away += rules.minSkaters - homeRaw;
+  if (awayRaw < rules.minSkaters) home += rules.minSkaters - awayRaw;
+  return { home, away };
+}
+
+export function isTeamShorthanded(
+  team: TeamKey,
+  period: PeriodKey,
+  penalties: ActivePenalty[],
+  rules: HockeyRulesConfig = DEFAULT_HOCKEY_RULES
+): boolean {
+  const strength = onIceStrength(period, penalties, rules);
+  return team === "home" ? strength.home < strength.away : strength.away < strength.home;
+}
+
 /**
  * Spelsituation för det målskjutande laget.
- * Samma förenkling som prototypen: högst två utvisningar räknas, och 5 mot 5 är utgångsläget.
+ * Bara pågående utvisningar räknas. Köade utvisningar påverkar inte numerären.
  */
-export function computeGameSituation(scoringTeam: TeamKey, penalties: ActivePenalty[]): string {
-  const homeSh = Math.min(2, penalties.filter((p) => p.team === "home" && p.countsShorthanded).length);
-  const awaySh = Math.min(2, penalties.filter((p) => p.team === "away" && p.countsShorthanded).length);
-  const homeSkaters = 5 - homeSh;
-  const awaySkaters = 5 - awaySh;
-  const diff = scoringTeam === "home" ? homeSkaters - awaySkaters : awaySkaters - homeSkaters;
+export function computeGameSituation(
+  scoringTeam: TeamKey,
+  penalties: ActivePenalty[],
+  options?: { period?: PeriodKey; rules?: HockeyRulesConfig }
+): string {
+  const period = options?.period ?? "P1";
+  const rules = options?.rules ?? DEFAULT_HOCKEY_RULES;
+  const strength = onIceStrength(period, penalties, rules);
+  const diff = scoringTeam === "home" ? strength.home - strength.away : strength.away - strength.home;
   if (diff === 0) return "EQ";
   if (diff === 1) return "PP1";
   if (diff >= 2) return "PP2";
   if (diff === -1) return "SH1";
   return "SH2";
+}
+
+function nextAssessedSeq(penalties: ActivePenalty[]): number {
+  return penalties.reduce((max, p) => Math.max(max, p.assessedSeq ?? 0), 0) + 1;
+}
+
+function startQueuedForTeam(
+  penalties: ActivePenalty[],
+  team: TeamKey,
+  rules: HockeyRulesConfig
+): ActivePenalty[] {
+  const next = penalties.map((p) => ({ ...p }));
+  while (servingShorthandedCount(next, team) < rules.maxServingPerTeam) {
+    const queued = next
+      .filter((p) => p.team === team && p.countsShorthanded && !isPenaltyServing(p))
+      .sort((a, b) => (a.assessedSeq ?? 0) - (b.assessedSeq ?? 0));
+    const first = queued[0];
+    if (!first) break;
+    const idx = next.findIndex((p) => p.id === first.id);
+    if (idx < 0) break;
+    next[idx] = { ...next[idx], serving: true };
+  }
+  return next;
+}
+
+export function startQueuedPenalties(
+  penalties: ActivePenalty[],
+  rules: HockeyRulesConfig = DEFAULT_HOCKEY_RULES
+): ActivePenalty[] {
+  return startQueuedForTeam(startQueuedForTeam(penalties, "home", rules), "away", rules);
+}
+
+/** Lägger in en utvisning. Den tredje numerära utvisningen köas tills en pågående tar slut. */
+export function enqueuePenalty(
+  penalties: ActivePenalty[],
+  penalty: ActivePenalty,
+  rules: HockeyRulesConfig = DEFAULT_HOCKEY_RULES
+): ActivePenalty[] {
+  const assessedSeq = penalty.assessedSeq ?? nextAssessedSeq(penalties);
+  const servingNow = servingShorthandedCount(penalties, penalty.team);
+  const queued = penalty.countsShorthanded && servingNow >= rules.maxServingPerTeam;
+  return [
+    ...penalties,
+    {
+      ...penalty,
+      assessedSeq,
+      serving: !queued,
+    },
+  ];
+}
+
+/**
+ * Låter pågående utvisningar följa speltiden.
+ * Köade utvisningar står still. När en pågående tar slut startar nästa i kön.
+ */
+export function advancePenalties(
+  penalties: ActivePenalty[],
+  deltaSec: number,
+  rules: HockeyRulesConfig = DEFAULT_HOCKEY_RULES
+): ActivePenalty[] {
+  if (deltaSec === 0) return penalties.map((p) => ({ ...p }));
+  if (deltaSec < 0) {
+    // Bakåtjustering lägger bara tillbaka tid på utvisningar som fortfarande finns kvar.
+    // En utvisning som redan gått ut är borttagen ur listan och väcks inte till liv.
+    return penalties.map((p) =>
+      isPenaltyServing(p)
+        ? { ...p, remainingSec: Math.min(p.minutes * 60, p.remainingSec - deltaSec) }
+        : { ...p }
+    );
+  }
+
+  let remaining = deltaSec;
+  let current = startQueuedPenalties(
+    penalties.map((p) => ({ ...p, serving: isPenaltyServing(p) })),
+    rules
+  );
+
+  while (remaining > 0) {
+    const serving = current.filter((p) => isPenaltyServing(p) && p.remainingSec > 0);
+    if (serving.length === 0) break;
+    const step = Math.min(remaining, ...serving.map((p) => p.remainingSec));
+    current = current.map((p) =>
+      isPenaltyServing(p) ? { ...p, remainingSec: p.remainingSec - step } : p
+    );
+    remaining -= step;
+    const expiredTeams = new Set(
+      current.filter((p) => isPenaltyServing(p) && p.remainingSec <= 0).map((p) => p.team)
+    );
+    current = current.filter((p) => !(isPenaltyServing(p) && p.remainingSec <= 0));
+    for (const team of expiredTeams) {
+      current = startQueuedForTeam(current, team, rules);
+    }
+  }
+  return current;
+}
+
+function compareMinorCancel(a: ActivePenalty, b: ActivePenalty): number {
+  if (a.remainingSec !== b.remainingSec) return a.remainingSec - b.remainingSec;
+  return (a.assessedSeq ?? 0) - (b.assessedSeq ?? 0);
+}
+
+/**
+ * Powerplaymål: om laget som släpper in målet är i numerärt underläge
+ * upphör den pågående mindre utvisningen med minst tid kvar.
+ * Större straff påverkas inte. Därefter kan en köad utvisning starta.
+ */
+export function applyPowerPlayGoal(
+  penalties: ActivePenalty[],
+  scoringTeam: TeamKey,
+  period: PeriodKey,
+  rules: HockeyRulesConfig = DEFAULT_HOCKEY_RULES
+): ActivePenalty[] {
+  if (!rules.ppGoalCancelsMinor) return penalties.map((p) => ({ ...p }));
+  const conceding = otherTeam(scoringTeam);
+  if (!isTeamShorthanded(conceding, period, penalties, rules)) {
+    return penalties.map((p) => ({ ...p }));
+  }
+  const minors = penalties
+    .filter(
+      (p) =>
+        p.team === conceding &&
+        isPenaltyServing(p) &&
+        p.countsShorthanded &&
+        p.minutes === 2
+    )
+    .sort(compareMinorCancel);
+  const cancel = minors[0];
+  if (!cancel) return penalties.map((p) => ({ ...p }));
+  const next = penalties.filter((p) => p.id !== cancel.id).map((p) => ({ ...p }));
+  return startQueuedForTeam(next, conceding, rules);
+}
+
+export function releasePenalty(
+  penalties: ActivePenalty[],
+  penId: string,
+  rules: HockeyRulesConfig = DEFAULT_HOCKEY_RULES
+): ActivePenalty[] {
+  const target = penalties.find((p) => p.id === penId);
+  const next = penalties.filter((p) => p.id !== penId).map((p) => ({ ...p }));
+  if (!target) return next;
+  return startQueuedForTeam(next, target.team, rules);
 }
 
 /** Sidan där målet skjuts: motståndarens försvarssida. */
@@ -254,32 +471,53 @@ export function goalAttackedSide(
   return homeSide;
 }
 
-export function tickActivePenalties(penalties: ActivePenalty[]): ActivePenalty[] {
-  return penalties
-    .map((p) => ({ ...p, remainingSec: p.remainingSec - 1 }))
-    .filter((p) => p.remainingSec > 0);
+export function tickActivePenalties(
+  penalties: ActivePenalty[],
+  rules: HockeyRulesConfig = DEFAULT_HOCKEY_RULES
+): ActivePenalty[] {
+  return advancePenalties(penalties, 1, rules);
 }
 
 /**
- * När klockan justeras följer utvisningarna med samma delta.
+ * När klockan justeras följer pågående utvisningar med samma delta.
  * delta > 0 betyder att återstående periodtid minskar.
+ * Köade utvisningar står still tills de startar.
  */
-export function adjustPenaltiesForClockDelta(penalties: ActivePenalty[], delta: number): ActivePenalty[] {
-  return penalties
-    .map((p) => ({ ...p, remainingSec: Math.min(p.minutes * 60, p.remainingSec - delta) }))
-    .filter((p) => p.remainingSec > 0);
+export function adjustPenaltiesForClockDelta(
+  penalties: ActivePenalty[],
+  delta: number,
+  rules: HockeyRulesConfig = DEFAULT_HOCKEY_RULES
+): ActivePenalty[] {
+  return advancePenalties(penalties, delta, rules);
 }
 
 export function tickMatchClock(
   clockSec: number,
-  penalties: ActivePenalty[]
+  penalties: ActivePenalty[],
+  rules: HockeyRulesConfig = DEFAULT_HOCKEY_RULES
 ): { clockSec: number; activePenalties: ActivePenalty[] } {
   if (clockSec <= 0) {
     return { clockSec, activePenalties: penalties };
   }
   return {
     clockSec: clockSec - 1,
-    activePenalties: tickActivePenalties(penalties),
+    activePenalties: advancePenalties(penalties, 1, rules),
+  };
+}
+
+export function applyElapsedClock(
+  clockSec: number,
+  penalties: ActivePenalty[],
+  elapsedSec: number,
+  rules: HockeyRulesConfig = DEFAULT_HOCKEY_RULES
+): { clockSec: number; activePenalties: ActivePenalty[] } {
+  if (clockSec <= 0 || elapsedSec <= 0) {
+    return { clockSec, activePenalties: penalties };
+  }
+  const applied = Math.min(clockSec, elapsedSec);
+  return {
+    clockSec: clockSec - applied,
+    activePenalties: advancePenalties(penalties, applied, rules),
   };
 }
 
@@ -421,12 +659,29 @@ export function formatSpeakerText(
     return ev.note ?? "Paus";
   }
   if (ev.type === "clock") {
+    const mark = ev.clockSource === "manuell" ? " klocka: manuell." : "";
+    if (ev.clockKind === "start") return "Klocka startad, tid " + ev.timeStr + "." + mark;
+    if (ev.clockKind === "stop") return "Klocka stoppad, tid " + ev.timeStr + "." + mark;
+    if (ev.clockKind === "tick") return "Klocktick, tid " + ev.timeStr + "." + mark;
+    if (ev.clockKind === "signal_lost") return "Klocksignal saknas – manuell tid.";
+    if (ev.clockKind === "signal_restored") return "Klocksignal åter.";
+    if (ev.clockKind === "correct") {
+      return (
+        "Korrigering av klockhändelse (speltid) " +
+        elapsedTimeStr(ev.period, ev.fromSec ?? 0, lengths) +
+        " → " +
+        elapsedTimeStr(ev.period, ev.toSec ?? 0, lengths) +
+        "." +
+        mark
+      );
+    }
     return (
       "Klocka justerad (speltid) " +
       elapsedTimeStr(ev.period, ev.fromSec ?? 0, lengths) +
       " → " +
       elapsedTimeStr(ev.period, ev.toSec ?? 0, lengths) +
-      "."
+      "." +
+      mark
     );
   }
   if (ev.type === "timeout") {

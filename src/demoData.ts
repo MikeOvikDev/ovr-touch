@@ -142,5 +142,7 @@ export function makeInitialState(): DemoState {
     homeDefendsP1: "sekretariat",
     sidesOk: false,
     otHomeDefends: null,
+    otSkaters: 3,
+    clockInput: "simulated",
   };
 }
