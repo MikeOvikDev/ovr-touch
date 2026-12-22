@@ -1,8 +1,14 @@
-import { hubMustPurge, matchStartMs } from "../src/domain/retention.ts";
+import { hubMustPurge, hubMustWarnUnsubmitted, matchStartMs } from "../src/domain/retention.ts";
 import type { HubStore } from "./store.ts";
 
-export function runHubRetention(store: HubStore, nowMs: number): string[] {
+export interface RetentionResult {
+  purged: string[];
+  warnings: string[];
+}
+
+export function runHubRetention(store: HubStore, nowMs: number): RetentionResult {
   const purged: string[] = [];
+  const warnings: string[] = [];
   for (const matchId of store.listMatchIds()) {
     const meta = store.readMeta(matchId);
     const events = store.readEvents(matchId);
@@ -13,20 +19,20 @@ export function runHubRetention(store: HubStore, nowMs: number): string[] {
       matchReadyAt: ready?.recordedAt ?? null,
       firstClockStartAt: firstStart?.recordedAt ?? null,
     });
-    const submitted = store.db.prepare("SELECT signed_submitted_at FROM matches WHERE match_id = ?").get(matchId) as {
-      signed_submitted_at: string | null;
+    const submitted = store.submittedAt(matchId);
+    const input = {
+      nowMs,
+      matchStartMs: start,
+      signedAndSubmittedAtMs: submitted ? Date.parse(submitted) : null,
     };
-    if (
-      hubMustPurge({
-        nowMs,
-        matchStartMs: start,
-        signedAndSubmittedAtMs: submitted.signed_submitted_at ? Date.parse(submitted.signed_submitted_at) : null,
-      })
-    ) {
+    if (hubMustWarnUnsubmitted(input)) warnings.push(matchId);
+    if (hubMustPurge(input)) {
       store.purgeMatch(matchId);
       purged.push(matchId);
     }
   }
-  store.db.prepare("DELETE FROM security_log WHERE at < ?").run(new Date(nowMs - 90 * 24 * 60 * 60 * 1000).toISOString());
-  return purged;
+  store.securityDb
+    .prepare("DELETE FROM security_log WHERE at < ?")
+    .run(new Date(nowMs - 90 * 24 * 60 * 60 * 1000).toISOString());
+  return { purged, warnings };
 }

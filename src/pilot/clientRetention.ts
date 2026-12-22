@@ -5,9 +5,16 @@ import {
   STORE_OUTBOX,
   STORE_QUARANTINE,
   idbClear,
+  idbGet,
   idbGetAll,
+  idbPut,
   KV_MATCH_STATE,
   idbDelete,
+  META_FIRST_CLOCK_START_AT,
+  META_HUB_MATCH_START_MS,
+  META_MATCH_CREATED_AT,
+  META_MATCH_READY_AT,
+  META_SIGNED_SUBMITTED_AT_MS,
 } from "../idb";
 import { clientMustPurge, type ClientRetentionInput } from "../domain/retention";
 
@@ -48,6 +55,7 @@ export async function purgeClientMatchStores(): Promise<void> {
   localStorage.removeItem(DETAIL_POSITIONS_KEY);
   localStorage.removeItem(ROLE_TICKET_KEY);
   localStorage.removeItem(SPEAKER_QUEUE_KEY);
+  localStorage.removeItem("ovr_touch_ready_for_start");
 }
 
 export async function runClientRetention(input: ClientRetentionInput): Promise<boolean> {
@@ -65,5 +73,41 @@ export async function clientStoresAreEmpty(): Promise<boolean> {
       key === ROLE_TICKET_KEY ||
       key === SPEAKER_QUEUE_KEY
   );
-  return leftover.length === 0 && snap.outboxCount === 0 && snap.quarantineCount === 0;
+  const matchState = await idbGet(STORE_KV, KV_MATCH_STATE);
+  return (
+    leftover.length === 0 &&
+    snap.outboxCount === 0 &&
+    snap.quarantineCount === 0 &&
+    matchState === undefined &&
+    snap.metaCount === 0
+  );
+}
+
+export async function ensureMatchCreatedAt(nowMs: number): Promise<number> {
+  const existing = await idbGet<number>(STORE_META, META_MATCH_CREATED_AT);
+  if (typeof existing === "number") return existing;
+  await idbPut(STORE_META, nowMs, META_MATCH_CREATED_AT);
+  return nowMs;
+}
+
+export async function readClientRetentionInput(nowMs: number): Promise<ClientRetentionInput> {
+  const createdAtMs = await ensureMatchCreatedAt(nowMs);
+  const readyAt = await idbGet<number>(STORE_META, META_MATCH_READY_AT);
+  const firstStart = await idbGet<number>(STORE_META, META_FIRST_CLOCK_START_AT);
+  const hubStart = await idbGet<number>(STORE_META, META_HUB_MATCH_START_MS);
+  const submitted = await idbGet<number>(STORE_META, META_SIGNED_SUBMITTED_AT_MS);
+  const clientStart =
+    typeof firstStart === "number" ? firstStart : typeof readyAt === "number" ? readyAt : createdAtMs;
+  return {
+    nowMs,
+    clientMatchStartMs: clientStart,
+    hubMatchStartMs: typeof hubStart === "number" ? hubStart : null,
+    signedAndSubmittedAtMs: typeof submitted === "number" ? submitted : null,
+    signedPurgeSignal: false,
+  };
+}
+
+export async function runClientRetentionOnStartup(nowMs: number): Promise<boolean> {
+  const input = await readClientRetentionInput(nowMs);
+  return runClientRetention(input);
 }

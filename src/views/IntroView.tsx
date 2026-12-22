@@ -1,7 +1,6 @@
 import {
   ROLES,
 } from "../matchLogic";
-import { PILOT_ROLES } from "../domain/roles";
 import { useMatchUi } from "../state/MatchUiContext";
 
 export function IntroView() {
@@ -16,7 +15,7 @@ export function IntroView() {
                 Välj match och roll. Ingen roll är förvald. Demomatcher: Hemmalaget mot Bortalaget, och Norrskens HK mot Fjällbackens IF.
               </div>
               <div style={{ fontSize: 13, color: theme.text.secondary, marginTop: 8 }}>
-                Roller i piloten: {PILOT_ROLES.join(", ")}. Manuellt läge märks overifierad roll.
+                Roller i piloten: tidtagare, sekreterare, speaker, utvisningsbås, lagledare, föreningsadmin, hubbvy och åskådare. Manuellt läge märks overifierad roll.
               </div>
             </div>
             {ROLES.map((role) => (

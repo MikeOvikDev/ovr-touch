@@ -1,17 +1,19 @@
 import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { assertSafeMatchId } from "./matchId.ts";
 
 export interface KeyBinding {
   hardwareBound: boolean;
 }
 
 /**
- * Hårdvarubindning avgörs bara av om TPM-enheten finns.
- * Ingen flagga, miljövariabel eller inställning kan göra en mjukvarunyckel hårdvarubunden.
+ * Piloten lindar alltid in matchnyckeln med en mjukvarunyckel på disk.
+ * Därför är bindningen aldrig hårdvara, även om en TPM-enhet syns.
+ * Ingen flagga eller miljövariabel kan ändra det (LA2).
  */
 export function detectKeyBinding(): KeyBinding {
-  return { hardwareBound: existsSync("/dev/tpm0") || existsSync("/dev/tpmrm0") };
+  return { hardwareBound: false };
 }
 
 export class MatchKeyStore {
@@ -32,7 +34,7 @@ export class MatchKeyStore {
   }
 
   wrappedPath(matchId: string): string {
-    return join(this.dataDir, matchId + ".key");
+    return join(this.dataDir, assertSafeMatchId(matchId) + ".key");
   }
 
   createMatchKey(matchId: string): Buffer {
