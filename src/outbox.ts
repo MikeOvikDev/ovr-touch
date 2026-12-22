@@ -147,12 +147,22 @@ export async function reconcileOutboxWithEvents(events: MatchEvent[], seal: Prot
   }
 }
 
-/** Skickar väntande händelser. ACK markerar synkad men tömmer inte kön. */
-export async function flushOutbox(transport: SyncTransport): Promise<OutboxRecord[]> {
+let flushInFlight: Promise<OutboxRecord[]> | null = null;
+
+async function flushOutboxOnce(transport: SyncTransport): Promise<OutboxRecord[]> {
   const pending = (await listOutbox()).filter((row) => row.status === "pending");
   if (pending.length === 0) return listOutbox();
   const acks = await transport.send(pending.map((row) => row.event));
   const accepted = acks.filter((ack) => ack.accepted).map((ack) => ack.eventId);
   await markAcked(accepted);
   return listOutbox();
+}
+
+/** Skickar väntande händelser. ACK markerar synkad men tömmer inte kön. */
+export async function flushOutbox(transport: SyncTransport): Promise<OutboxRecord[]> {
+  if (flushInFlight) return flushInFlight;
+  flushInFlight = flushOutboxOnce(transport).finally(() => {
+    flushInFlight = null;
+  });
+  return flushInFlight;
 }

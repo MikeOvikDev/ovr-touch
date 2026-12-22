@@ -3,3 +3,9 @@
 src/matchLogic.ts @MikeOvikDev
 src/reducer.ts @MikeOvikDev
 src/schema.ts @MikeOvikDev
+src/storage.ts @MikeOvikDev
+src/migrate.ts @MikeOvikDev
+src/idb.ts @MikeOvikDev
+src/outbox.ts @MikeOvikDev
+src/quarantine.ts @MikeOvikDev
+src/storageValidate.ts @MikeOvikDev

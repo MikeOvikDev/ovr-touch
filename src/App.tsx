@@ -1,6 +1,7 @@
 import { ClockBar } from "./components/ClockBar";
 import { ClockSourceCard } from "./components/ClockSourceCard";
 import { DemoHeader } from "./components/DemoHeader";
+import { PwaUpdateBar } from "./components/PwaUpdateBar";
 import { SyncBar } from "./components/SyncBar";
 import { TabNav } from "./components/TabNav";
 import { MatchUiProvider, useMatchUi } from "./state/MatchUiContext";
@@ -16,11 +17,12 @@ import { SettingsView } from "./views/SettingsView";
 import { SpeakerView } from "./views/SpeakerView";
 
 function AppShell() {
-  const { shellStyle, phoneStyle, loadError, clockRecoveryWarning, theme } = useMatchUi();
+  const { shellStyle, phoneStyle, loadError, writeError, clockRecoveryWarning, theme } = useMatchUi();
   return (
     <div style={shellStyle}>
       <ClockBar />
       <div className="app-frame" style={phoneStyle}>
+        <PwaUpdateBar />
         {clockRecoveryWarning && (
           <div
             role="alert"
@@ -35,6 +37,22 @@ function AppShell() {
             }}
           >
             {clockRecoveryWarning}
+          </div>
+        )}
+        {writeError && (
+          <div
+            role="alert"
+            style={{
+              padding: 12,
+              borderRadius: theme.radius.lg,
+              border: "1px solid " + theme.text.danger,
+              background: theme.fill.dangerSubtle,
+              color: theme.text.danger,
+              fontSize: 14,
+              fontWeight: 600,
+            }}
+          >
+            {writeError}
           </div>
         )}
         {loadError && (

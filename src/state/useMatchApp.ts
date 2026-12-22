@@ -52,7 +52,17 @@ import {
 } from "../matchLogic";
 import { matchReducer, type MatchAction } from "../reducer";
 import { syncStateRef } from "./syncStateRef";
-import { loadMatch, newEventId, nowHHMM, resetPersistedMatch, saveState, shuffledList, tabForRole } from "../storage";
+import {
+  getStorageWriteError,
+  loadMatch,
+  newEventId,
+  nowHHMM,
+  resetPersistedMatch,
+  saveState,
+  shuffledList,
+  subscribeStorageWriteError,
+  tabForRole,
+} from "../storage";
 import type { CueKey, DemoState, MusicState, PauseState, TabKey } from "../types";
 
 function actionWritesMatchEvent(action: MatchAction): boolean {
@@ -146,6 +156,7 @@ export function useMatchApp(recordedAtNow: () => string = () => new Date().toISO
   const [tab, setTab] = useState<TabKey>(() => tabForRole(boot.state.role));
   const [clockRunning, setClockRunningState] = useState<boolean>(false);
   const loadError = boot.error;
+  const [writeError, setWriteError] = useState<string | null>(() => getStorageWriteError());
   const clockRunningRef = useRef(false);
   const [clockAnchor, setClockAnchor] = useState<ClockAnchor>(() =>
     createAnchor(boot.state.clockSec, defaultMonotonicMs(), false)
@@ -157,6 +168,8 @@ export function useMatchApp(recordedAtNow: () => string = () => new Date().toISO
   const lastLoggedElapsedRef = useRef<number | null>(null);
   const wakeLockRef = useRef<WakeLockHandle | null>(null);
   const [wakeLockMethod, setWakeLockMethod] = useState<string>("none");
+
+  useEffect(() => subscribeStorageWriteError(() => setWriteError(getStorageWriteError())), []);
 
   useLayoutEffect(() => {
     stateRef.current = state;
@@ -1069,6 +1082,7 @@ export function useMatchApp(recordedAtNow: () => string = () => new Date().toISO
   return {
     theme,
     loadError,
+    writeError,
     clockRecoveryWarning,
     inMatch,
     clockBarBg,

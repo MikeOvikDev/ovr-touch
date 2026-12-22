@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { makeInitialState } from "./demoData";
-import { validateStoredState } from "./storageValidate";
+import { migratedStateMatches, validateStoredState } from "./storageValidate";
 
 describe("validateStoredState", () => {
   it("godkänner komplett demoläge och kända äldre alias", () => {
@@ -66,6 +66,16 @@ describe("validateStoredState", () => {
     expect(validateStoredState({ ...makeInitialState(), schemaversion: 1.5 }).ok).toBe(false);
     expect(validateStoredState({ ...makeInitialState(), schemaversion: -1 }).ok).toBe(false);
     expect(validateStoredState({ ...makeInitialState(), schemaversion: 99 }).ok).toBe(false);
+  });
+
+  it("kräver att hela det normaliserade matchläget stämmer vid verifiering", () => {
+    const expected = makeInitialState();
+    const same = validateStoredState(expected);
+    expect(same.ok).toBe(true);
+    if (!same.ok) return;
+    expect(migratedStateMatches(expected, same.state)).toBe(true);
+    expect(migratedStateMatches(expected, { ...same.state, lastSyncText: "annan text" })).toBe(false);
+    expect(migratedStateMatches(expected, { ...same.state, homeLocked: false })).toBe(false);
   });
 
   it("avvisar ofullständigt läge utan laguppställning", () => {

@@ -1,6 +1,7 @@
 import { STORAGE_KEY, makeInitialState } from "./demoData";
 import { KV_MATCH_STATE, STORE_KV, idbPut, resetOvrDb } from "./idb";
 import { loadOrMigrateState, protocolSealFromState } from "./migrate";
+import { findQuarantineByRaw, quarantineRaw } from "./quarantine";
 import {
   clearOutboxForNewMatch,
   flushOutbox,
@@ -22,8 +23,30 @@ export interface LoadOutcome {
 let cachedState: DemoState | null = null;
 let storageNotice: string | null = null;
 let persistAllowed = true;
+let writeError: string | null = null;
 let initPromise: Promise<void> | null = null;
 let writeChain: Promise<void> = Promise.resolve();
+const writeErrorListeners = new Set<() => void>();
+
+function setWriteError(message: string | null): void {
+  writeError = message;
+  for (const listener of writeErrorListeners) listener();
+}
+
+function describeWriteError(error: unknown): string {
+  if (error instanceof DOMException && error.name === "QuotaExceededError") {
+    return "Kunde inte spara matchläget. Lagringen är full.";
+  }
+  if (error instanceof Error && error.name === "QuotaExceededError") {
+    return "Kunde inte spara matchläget. Lagringen är full.";
+  }
+  return "Kunde inte spara matchläget.";
+}
+
+/** Testhake. Produktionen skriver via persistState. */
+export const storageTestHooks = {
+  persist: persistState,
+};
 
 function enqueueWrite(task: () => Promise<void>): void {
   writeChain = writeChain.then(task, task);
@@ -46,6 +69,7 @@ export async function initStorage(): Promise<void> {
       cachedState = loaded.state;
       storageNotice = loaded.notice;
       persistAllowed = !loaded.quarantined && loaded.notice === null;
+      setWriteError(null);
     } catch {
       cachedState = makeInitialState();
       storageNotice = "Kunde inte läsa sparat matchläge. Originaldata har inte raderats.";
@@ -71,14 +95,26 @@ export function getStorageNotice(): string | null {
   return storageNotice;
 }
 
+export function getStorageWriteError(): string | null {
+  return writeError;
+}
+
+export function subscribeStorageWriteError(listener: () => void): () => void {
+  writeErrorListeners.add(listener);
+  return () => {
+    writeErrorListeners.delete(listener);
+  };
+}
+
 export function saveState(state: DemoState): void {
   if (!persistAllowed) return;
   cachedState = state;
   enqueueWrite(async () => {
     try {
-      await persistState(state);
-    } catch {
-      // Om lagringen är full eller blockerad fortsätter demon i minnet.
+      await storageTestHooks.persist(state);
+      setWriteError(null);
+    } catch (error) {
+      setWriteError(describeWriteError(error));
     }
   });
 }
@@ -88,17 +124,54 @@ export async function whenStorageIdle(): Promise<void> {
   await writeChain;
 }
 
+function readLocalStorage(): Storage | null {
+  try {
+    if (typeof window !== "undefined" && window.localStorage) return window.localStorage;
+    if (typeof localStorage !== "undefined") return localStorage;
+  } catch {
+    return null;
+  }
+  return null;
+}
+
+async function clearBrokenOriginalAfterQuarantine(): Promise<void> {
+  const storage = readLocalStorage();
+  const raw = storage?.getItem(STORAGE_KEY) ?? null;
+  if (raw === null) return;
+
+  let record = await findQuarantineByRaw("localStorage", raw);
+  if (!record) {
+    record = await quarantineRaw({
+      source: "localStorage",
+      key: STORAGE_KEY,
+      raw,
+      reason: "nollställning efter karantän",
+    });
+  }
+  if (record.raw !== raw) {
+    throw new Error("Karantänkopian kunde inte verifieras");
+  }
+  storage?.setItem(QUARANTINE_KEY, raw);
+  storage?.removeItem(STORAGE_KEY);
+  if (storage?.getItem(STORAGE_KEY) != null) {
+    throw new Error("Originalet kunde inte tas bort efter verifierad karantän");
+  }
+}
+
 export async function resetPersistedMatch(): Promise<void> {
   const fresh = makeInitialState();
   cachedState = fresh;
   persistAllowed = true;
   storageNotice = null;
+  setWriteError(null);
   enqueueWrite(async () => {
     try {
+      await clearBrokenOriginalAfterQuarantine();
       await clearOutboxForNewMatch();
       await idbPut(STORE_KV, fresh, KV_MATCH_STATE);
-    } catch {
-      // Demon fortsätter i minnet.
+    } catch (error) {
+      persistAllowed = false;
+      setWriteError(describeWriteError(error));
     }
   });
   await whenStorageIdle();
@@ -115,6 +188,7 @@ export async function forgetStorageCacheForTests(): Promise<void> {
   cachedState = null;
   storageNotice = null;
   persistAllowed = true;
+  writeError = null;
   initPromise = null;
   writeChain = Promise.resolve();
 }

@@ -5,10 +5,13 @@ import { listQuarantine } from "./quarantine";
 import {
   QUARANTINE_KEY,
   forgetStorageCacheForTests,
+  getStorageWriteError,
   initStorage,
   loadMatch,
+  resetPersistedMatch,
   resetStorageForTests,
   saveState,
+  storageTestHooks,
   whenStorageIdle,
 } from "./storage";
 
@@ -156,6 +159,38 @@ describe("lagring", () => {
     expect(withoutRecordedAt.error).toMatch(/karantän/);
     expect(localStorage.getItem(STORAGE_KEY)).toBe(missingRecordedAt);
     expect(localStorage.getItem(QUARANTINE_KEY)).toBe(missingRecordedAt);
+  });
+
+  it("visar skrivfel i stället för att svälja QuotaExceededError", async () => {
+    await initStorage();
+    const originalPersist = storageTestHooks.persist;
+    storageTestHooks.persist = async () => {
+      throw new DOMException("full", "QuotaExceededError");
+    };
+    try {
+      saveState(makeInitialState());
+      await whenStorageIdle();
+      expect(getStorageWriteError()).toMatch(/full/);
+    } finally {
+      storageTestHooks.persist = originalPersist;
+    }
+  });
+
+  it("tar bort trasigt original först när karantänkopian är verifierad", async () => {
+    const broken = "{inte json";
+    localStorage.setItem(STORAGE_KEY, broken);
+    await initStorage();
+    expect(loadMatch().persist).toBe(false);
+
+    await resetPersistedMatch();
+    expect(localStorage.getItem(STORAGE_KEY)).toBeNull();
+    expect(localStorage.getItem(QUARANTINE_KEY)).toBe(broken);
+    expect((await listQuarantine())[0]?.raw).toBe(broken);
+
+    await forgetStorageCacheForTests();
+    await initStorage();
+    expect(loadMatch().persist).toBe(true);
+    expect(loadMatch().error).toBeNull();
   });
 
   it("sparar bara när inläsningen lyckats", async () => {

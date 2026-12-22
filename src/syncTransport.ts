@@ -28,11 +28,15 @@ export class MockSyncTransport implements SyncTransport {
   readonly confirmCalls: { signedAt: string }[] = [];
   offline = false;
   confirmOk = true;
+  delayMs = 0;
   rejectIds: Set<string> = new Set();
 
   async send(events: MatchEvent[]): Promise<SyncAck[]> {
     if (this.offline) {
       throw new Error("MockSyncTransport: offline");
+    }
+    if (this.delayMs > 0) {
+      await new Promise((resolve) => setTimeout(resolve, this.delayMs));
     }
     this.sent.push(events.map((event) => ({ ...event })));
     return events.map((event) => ({

@@ -77,6 +77,17 @@ describe("outbox", () => {
     expect(after[0]?.status).toBe("synced");
   });
 
+  it("skickar inte samma väntande poster två gånger vid samtidiga flush", async () => {
+    const transport = new MockSyncTransport();
+    transport.delayMs = 40;
+    const id = uuidv7();
+    await enqueueEvent(goalEvent(id));
+    const [first, second] = await Promise.all([flushOutbox(transport), flushOutbox(transport)]);
+    expect(transport.sent).toHaveLength(1);
+    expect(first[0]?.status).toBe("synced");
+    expect(second[0]?.status).toBe("synced");
+  });
+
   it("lämnar händelsen väntande om mocken är offline", async () => {
     const transport = new MockSyncTransport();
     transport.offline = true;
