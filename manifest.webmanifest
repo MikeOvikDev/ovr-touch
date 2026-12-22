@@ -1,7 +1,7 @@
 {
   "name": "OVR Touch (demo)",
   "short_name": "OVR Touch",
-  "description": "Klickbar mobilprototyp för att registrera ishockeyhändelser i lagbåset. Endast fiktiva demodata.",
+  "description": "Klickbar mobilprototyp för att registrera ishockeyhändelser i lagbåset. Endast fiktiva demodata. Fungerar offline efter första laddningen.",
   "lang": "sv",
   "id": "/ovr-touch/",
   "start_url": "/ovr-touch/",
