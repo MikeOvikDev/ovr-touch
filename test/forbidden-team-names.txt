@@ -1,0 +1,200 @@
+# Förbjudna lag- och föreningsnamn för test 14 (LA1, F3).
+# Bara lag- och föreningsnamn, inga personer.
+# Sammanställt 2026-12-22 ur offentliga serietabeller och klubblistor:
+# Wikipedia SHL 2025/2026 och 2026/2027, Hockeyallsvenskan 2025/2026 och 2026/2027,
+# Hockeyettan 2025/2026 och 2026/2027, samt Wikipedia Lista över ishockeyklubbar i Sverige
+# (distrikt i Region Norr). stats.swehockey.se har inte skrapats.
+# Matchning är skiftlägesokänslig och diakritikokänslig.
+
+# SHL 2025/2026 och 2026/2027
+Brynäs IF
+Brynäs
+Djurgårdens IF
+Djurgården
+Frölunda HC
+Frölunda
+Färjestad BK
+Färjestad
+HV71
+IF Björklöven
+Björklöven
+Leksands IF
+Leksand
+Linköping HC
+Linköping
+Luleå HF
+Luleå Hockey
+Luleå
+Malmö Redhawks
+Rögle BK
+Rögle
+Skellefteå AIK
+Skellefteå
+Timrå IK
+Timrå
+Växjö Lakers
+Växjö
+Örebro HK
+Örebro
+
+# HockeyAllsvenskan 2025/2026 och 2026/2027
+AIK
+Almtuna IS
+Almtuna
+BIK Karlskoga
+Karlskoga
+IF Troja-Ljungby
+Troja-Ljungby
+IK Oskarshamn
+Oskarshamn
+Kalmar HC
+Kalmar
+Modo Hockey
+MoDo Hockey
+MoDo
+Mora IK
+Mora
+Nybro Vikings IF
+Nybro Vikings
+Nybro
+Södertälje SK
+Södertälje
+Vimmerby HC
+Vimmerby
+Västerås IK
+Västerås
+Östersunds IK
+Östersund
+Visby/Roma HK
+Visby/Roma
+
+# Hockeyettan 2025/2026 och 2026/2027
+Bodens HF
+Borlänge HF
+Borås Hockey
+Borås HC
+Clemensnäs HC
+Enköpings SK HK
+Enköpings SK
+Falu IF
+Forshaga IF
+Hudiksvalls HC
+IF Sundsvall Hockey
+Sundsvall Hockey
+Kalix HC
+Kiruna IF
+Lindlövens IF
+Norrtälje IK
+Piteå HC
+Sollentuna HC
+Strömsbro IF
+Surahammars IF
+Vallentuna Hockey
+Väsby IK HK
+Väsby IK
+Wings HC Arlanda
+Örnsköldsvik Hockey
+Örnsköldsvik HF
+Örnsköldsviks HF
+Asplöven
+Haparanda HF
+Järfälla HC
+Boro/Vetlanda HC
+Grums IK
+Grästorps IK
+Halmstad Hammers HC
+Hanvikens SK
+HC Dalen
+HC Vita Hästen
+Huddinge IK
+Karlskrona HK
+Kungälvs IK
+Mariestad BoIS
+Mjölby HC
+Mörrums GoIS IK
+Nyköpings SK
+Nyköpings Hockey
+Tingsryds AIF
+Tranås AIF
+Tyringe SoSS
+Västerviks IK
+
+# Juniorlag (U20) knutna till Region Norr och nationella juniorlag
+MoDo Hockey U20
+Timrå IK U20
+Luleå HF U20
+Skellefteå AIK U20
+IF Björklöven U20
+IF Sundsvall Hockey U20
+Örnsköldsvik HF U20
+Kalix HC U20
+Piteå HC U20
+Kiruna IF U20
+Bodens HF U20
+SK Lejon U20
+
+# Föreningar i Region Norr (Wikipedia, distriktslistor)
+Brunflo IK
+Bräcke IK
+Frösö IK
+IFK Strömsund
+Järpens IF
+Kovlands IshF
+Matfors HC
+Njurunda SK
+Ånge IK
+Antnäs BK
+Brooklyn Tigers UHF
+HaparandaTornio UHC
+Hertsörinken IF
+IF Boden Hockey
+Jokkmokks HF
+Kalix IF
+Kalix TIF
+Kiruna AIF
+Kiruna City HF
+Kiruna IF Ungdom
+Malmbergets AIF
+Munksund-Skuthamns SK
+Pajala HC
+Rosvik IK
+Studentidrotten Luleå
+Sunderby SK
+Älvsby IF HK
+Överkalix IF
+Övertorneå HF
+Bolidens FFI
+Bureå IF
+Burträsk HC
+Byske FF
+Kågedalens AIF
+LN 91
+Lycksele SK
+Lövånger-U AIK
+Malå IF
+MG/Arvidsjaur HC
+Norsjö HC
+SK Lejon
+Storumans IK
+Tegs SK
+Tegs SK Hockey Ungdom
+Trixa Hockey
+Umeå Dragons HC
+Umeå Kings HC
+Vilhelmina IK
+Vindelns HF
+Vännäs HC
+Åsele IK
+AIK Hockey Härnösand
+Hotings IF
+Husum HK
+Höga Kusten HF
+Järveds IF
+KB 65 HK
+KB65 HK
+Kramfors-Alliansen
+Ramsele IK
+Sollefteå HK
+Svedjeholmens IF
+Team Härnösand HC
+ÖSK HK
