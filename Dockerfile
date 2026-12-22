@@ -13,8 +13,10 @@ WORKDIR /app
 ENV OVR_DATA_DIR=/data
 ENV OVR_HUB_PORT=8787
 ENV OVR_HUB_HOST=0.0.0.0
+ENV SQLITE_TMPDIR=/data/tmp
+ENV TMPDIR=/data/tmp
 COPY --from=build /out/server.js /app/server.js
-RUN mkdir -p /data && chown -R node:node /data /app
+RUN mkdir -p /data/tmp && chown -R node:node /data /app
 USER node
 EXPOSE 8787
 VOLUME ["/data"]
