@@ -10,11 +10,12 @@ services:
 
   caddy:
     profiles: ["lan"]
-    image: caddy:2.10.2
+    image: caddy:2.10.2@sha256:c3d7ee5d2b11f9dc54f947f68a734c84e9c9666c92c88a7f30b9cba5da182adb
     depends_on:
       - hub
     ports:
       - "${OVR_LAN_BIND:?Sätt OVR_LAN_BIND till MacBookens LAN-IP}:443:443"
+    # Bara 443 publiceras. Port 80 publiceras inte.
     environment:
       OVR_TLS_HOSTS: ${OVR_TLS_HOSTS:?Sätt OVR_TLS_HOSTS}
       OVR_TLS_CERT: /certs/lan.pem
