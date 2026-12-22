@@ -24,7 +24,7 @@ npm test
 
 GitHub Actions kör lint, tester och bygge på pull requests och på push mot `main`. Deploy till GitHub Pages sker bara från workflowen för Pages vid push till `main`.
 
-**Varje merge till `main` publicerar direkt** till GitHub Pages på https://mikeovikdev.github.io/ovr-touch/. En pull request publicerar inte. Se `CONTRIBUTING.md` för föreslagna skyddsregler. Reglerna är inte aktiverade.
+**Varje merge till `main` publicerar direkt** till GitHub Pages på https://mikeovikdev.github.io/ovr-touch/. En pull request publicerar inte. Mikael beslutade 2026-12-22 att den automatiska publiceringen fortsätter. Se `CONTRIBUTING.md` för skyddsreglerna.
 
 ## Bygg
 
