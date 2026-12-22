@@ -9,6 +9,7 @@ import { containsContactDetail } from "./contactGuard";
 import {
   createDemoMatch,
   HubSyncClient,
+  interpolateClock,
   listDemoMatches,
   openSession,
   type HubClockState,
@@ -52,7 +53,8 @@ export function HubTestApp() {
   const [connected, setConnected] = useState(false);
   const clientRef = useRef<HubSyncClient | null>(null);
   const seqRef = useRef(1);
-  const lastTickRef = useRef(0);
+  const snapshotRef = useRef<HubSnapshot | null>(null);
+  const [nowMs, setNowMs] = useState(0);
 
   useEffect(() => {
     void listDemoMatches().then(setMatches).catch(() => setMatches([]));
@@ -62,16 +64,28 @@ export function HubTestApp() {
     return () => clientRef.current?.disconnect();
   }, []);
 
-  const clock = snapshot?.clock ?? null;
+  const clock = snapshot
+    ? interpolateClock(snapshot.clock, snapshot.clockReceivedAt, nowMs || snapshot.clockReceivedAt)
+    : null;
   const events = snapshot?.events ?? [];
+
+  useEffect(() => {
+    snapshotRef.current = snapshot;
+  }, [snapshot]);
+
+  useEffect(() => {
+    if (!snapshot?.clock.clockRunning) return;
+    const timer = window.setInterval(() => setNowMs(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, [snapshot?.clock.clockRunning, snapshot?.clockReceivedAt]);
   const announcements = useMemo(() => {
-    if (!clock) return [];
-    return deriveAnnouncements(events, DEFAULT_SERIES_RULES, {
-      homeName: clock.homeName,
-      awayName: clock.awayName,
-      clockInput: clock.clockInput,
+    if (!snapshot) return [];
+    return deriveAnnouncements(snapshot.events, DEFAULT_SERIES_RULES, {
+      homeName: snapshot.clock.homeName,
+      awayName: snapshot.clock.awayName,
+      clockInput: snapshot.clock.clockInput,
     }).unread;
-  }, [clock, events]);
+  }, [snapshot]);
 
   async function join(nextMatchId: string, nextRole: PilotRole): Promise<void> {
     setError("");
@@ -84,6 +98,7 @@ export function HubTestApp() {
       pseudonym: session.pseudonym,
       onChange: (next) => {
         setSnapshot(next);
+        setNowMs(Date.now());
         setConnected(true);
       },
     });
@@ -119,20 +134,30 @@ export function HubTestApp() {
   }
 
   useEffect(() => {
-    if (role !== "tidtagare" || !clock?.clockRunning || !snapshot) return;
-    const now = Date.now();
-    if (now - lastTickRef.current < 1000) return;
-    lastTickRef.current = now;
-    const timer = window.setTimeout(() => {
-      const event = baseEvent("clock");
-      event.clockKind = "tick";
-      event.clockSource = clock.clockInput === "manual" ? "manuell" : "simulerad";
-      event.remainingSec = clock.remainingSec;
-      event.period = clock.period as PilotEvent["period"];
-      void send(event);
-    }, 1000);
-    return () => window.clearTimeout(timer);
-  }, [clock?.remainingSec, clock?.clockRunning, role, snapshot]);
+    if (role !== "tidtagare" || !clock?.clockRunning) return;
+    const timer = window.setInterval(() => {
+      const current = snapshotRef.current;
+      if (!current?.clock.clockRunning || !role) return;
+      const shown = interpolateClock(current.clock, current.clockReceivedAt, Date.now());
+      const event: PilotEvent = {
+        id: uuidv7(),
+        matchId,
+        schemaversion: 3,
+        deviceId: deviceId(),
+        deviceSeq: seqRef.current++,
+        actorRole: role,
+        actorPseudonym: current.pseudonym,
+        recordedAt: new Date().toISOString(),
+        type: "clock",
+        clockKind: "tick",
+        clockSource: shown.clockInput === "manual" ? "manuell" : "simulerad",
+        remainingSec: shown.remainingSec,
+        period: shown.period as PilotEvent["period"],
+      };
+      void clientRef.current?.send(event);
+    }, 12_000);
+    return () => window.clearInterval(timer);
+  }, [clock?.clockRunning, matchId, role]);
 
   const stopped = clock ? !clock.clockRunning && (clock.mode === "KLOCKAN_STOPPAD" || clock.mode === "PERIODPAUS") : false;
   const canReserveClock = role === "ovr";
