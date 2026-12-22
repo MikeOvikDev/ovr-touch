@@ -243,6 +243,35 @@ describe("klockans gångläge från loggen", () => {
     ];
     expect(deriveClockRunningFromLog(correctedStop)).toBe(true);
   });
+
+  it("låter signalförlust och återställd signal inte ändra gångläget", () => {
+    const stoppedAfterSignal = [
+      clockEvent("stop", "stop"),
+      clockEvent("restored", "signal_restored"),
+      clockEvent("lost", "signal_lost"),
+      clockEvent("start", "start"),
+    ];
+    expect(deriveClockRunningFromLog(stoppedAfterSignal)).toBe(false);
+
+    const runningAfterSignal = [
+      clockEvent("restored", "signal_restored"),
+      clockEvent("lost", "signal_lost"),
+      clockEvent("start", "start"),
+    ];
+    expect(deriveClockRunningFromLog(runningAfterSignal)).toBe(true);
+  });
+
+  it("räknar start i period 2 som gående tills periodens stopp", () => {
+    const startedInP2 = [
+      clockEvent("start_p2", "start", { period: "P2", timeStr: "00:00" }),
+      clockEvent("stop_p1", "stop", { period: "P1", timeStr: "20:00" }),
+      clockEvent("start_p1", "start", { period: "P1", timeStr: "00:00" }),
+    ];
+    expect(deriveClockRunningFromLog(startedInP2)).toBe(true);
+
+    const stoppedInP2 = [clockEvent("stop_p2", "stop", { period: "P2", timeStr: "04:00" }), ...startedInP2];
+    expect(deriveClockRunningFromLog(stoppedInP2)).toBe(false);
+  });
 });
 
 describe("utvisningar", () => {
