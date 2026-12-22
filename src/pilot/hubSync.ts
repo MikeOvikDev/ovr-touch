@@ -1,6 +1,6 @@
 import type { PilotEvent } from "../domain/events";
 import type { PilotRole } from "../domain/roles";
-import { enqueueHubEvent, markHubEventSynced, pendingHubEvents } from "./hubOutbox";
+import { enqueueHubEvent, markHubEventRejected, markHubEventSynced, pendingHubEvents } from "./hubOutbox";
 import { assertClientDemoMode } from "./liveMode";
 
 export interface HubClockState {
@@ -18,6 +18,7 @@ export interface HubClockState {
 export interface HubSnapshot {
   events: PilotEvent[];
   clock: HubClockState;
+  clockReceivedAt: number;
   role: PilotRole;
   pseudonym: string;
 }
@@ -28,7 +29,9 @@ export class HubSyncClient {
   private socket: WebSocket | null = null;
   private events: PilotEvent[] = [];
   private clock: HubClockState | null = null;
+  private clockReceivedAt = 0;
   private closed = false;
+  private rejectListener: ((eventId: string, code: string) => void) | null = null;
   private retryMs = 500;
   readonly role: PilotRole;
   readonly pseudonym: string;
@@ -76,10 +79,17 @@ export class HubSyncClient {
         event?: PilotEvent;
         clock?: HubClockState;
         eventId?: string;
+        code?: string;
       };
+      if (body.type === "nack" && body.eventId) {
+        void markHubEventRejected(body.eventId, body.code ?? "ERR_SCHEMA");
+        this.rejectListener?.(body.eventId, body.code ?? "ERR_SCHEMA");
+        return;
+      }
       if (body.type === "snapshot" && body.events && body.clock) {
         this.merge(body.events);
         this.clock = body.clock;
+        this.clockReceivedAt = Date.now();
         this.emit();
         void this.resendPending();
         return;
@@ -87,11 +97,13 @@ export class HubSyncClient {
       if (body.type === "event" && body.event && body.clock) {
         this.merge([body.event]);
         this.clock = body.clock;
+        this.clockReceivedAt = Date.now();
         this.emit();
         return;
       }
       if (body.type === "clock" && body.clock) {
         this.clock = body.clock;
+        this.clockReceivedAt = Date.now();
         this.emit();
         return;
       }
@@ -112,7 +124,7 @@ export class HubSyncClient {
   }
 
   private async resendPending(): Promise<void> {
-    const pending = await pendingHubEvents();
+    const pending = await pendingHubEvents(this.matchId);
     for (const event of pending) this.flushEvent(event);
   }
 
@@ -133,8 +145,21 @@ export class HubSyncClient {
 
   private emit(): void {
     if (!this.clock) return;
-    this.onChange({ events: this.events, clock: this.clock, role: this.role, pseudonym: this.pseudonym });
+    this.onChange({
+      events: this.events,
+      clock: this.clock,
+      clockReceivedAt: this.clockReceivedAt,
+      role: this.role,
+      pseudonym: this.pseudonym,
+    });
   }
+}
+
+/** Räknar ned lokalt mellan hubbens klockmeddelanden. Hubbens tillstånd är ankaret. */
+export function interpolateClock(clock: HubClockState, receivedAt: number, nowMs: number): HubClockState {
+  if (!clock.clockRunning) return clock;
+  const elapsed = Math.max(0, Math.floor((nowMs - receivedAt) / 1000));
+  return { ...clock, remainingSec: Math.max(0, clock.remainingSec - elapsed) };
 }
 
 export async function hubHealth(): Promise<boolean> {

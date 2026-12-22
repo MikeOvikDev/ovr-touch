@@ -5,8 +5,10 @@ const STORE = "outbox";
 
 export interface HubOutboxRecord {
   id: string;
+  matchId: string;
   event: PilotEvent;
-  status: "pending" | "synced";
+  status: "pending" | "synced" | "rejected";
+  rejectCode?: string;
 }
 
 function openDb(): Promise<IDBDatabase> {
@@ -31,7 +33,7 @@ function done(tx: IDBTransaction): Promise<void> {
 export async function enqueueHubEvent(event: PilotEvent): Promise<void> {
   const db = await openDb();
   const tx = db.transaction(STORE, "readwrite");
-  tx.objectStore(STORE).put({ id: event.id, event, status: "pending" } satisfies HubOutboxRecord);
+  tx.objectStore(STORE).put({ id: event.id, matchId: event.matchId, event, status: "pending" } satisfies HubOutboxRecord);
   await done(tx);
   db.close();
 }
@@ -50,7 +52,21 @@ export async function markHubEventSynced(id: string): Promise<void> {
   db.close();
 }
 
-export async function pendingHubEvents(): Promise<PilotEvent[]> {
+export async function markHubEventRejected(id: string, code: string): Promise<void> {
+  const db = await openDb();
+  const tx = db.transaction(STORE, "readwrite");
+  const store = tx.objectStore(STORE);
+  const current = await new Promise<HubOutboxRecord | undefined>((resolve, reject) => {
+    const request = store.get(id);
+    request.onsuccess = () => resolve(request.result as HubOutboxRecord | undefined);
+    request.onerror = () => reject(request.error ?? new Error("IndexedDB"));
+  });
+  if (current) store.put({ ...current, status: "rejected", rejectCode: code });
+  await done(tx);
+  db.close();
+}
+
+export async function pendingHubEvents(matchId: string): Promise<PilotEvent[]> {
   const db = await openDb();
   const tx = db.transaction(STORE, "readonly");
   const rows = await new Promise<HubOutboxRecord[]>((resolve, reject) => {
@@ -60,7 +76,7 @@ export async function pendingHubEvents(): Promise<PilotEvent[]> {
   });
   await done(tx);
   db.close();
-  return rows.filter((row) => row.status === "pending").map((row) => row.event);
+  return rows.filter((row) => row.status === "pending" && row.event.matchId === matchId).map((row) => row.event);
 }
 
 export async function clearHubOutbox(): Promise<void> {
