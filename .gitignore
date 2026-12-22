@@ -11,6 +11,8 @@ node_modules
 dist
 dist-ssr
 *.local
+ovr-touch-hub-data
+certs
 
 # Editor directories and files
 .vscode/*

@@ -19,63 +19,70 @@ Svaret ska vara `FileVault is On.`
 
 Öppen fråga till Mikael: vem äger datorn, och är FileVault på? Undantaget med mjukvarunyckel på krypterad volym används inte förrän den frågan är besvarad.
 
-## 2. LA4 – Docker-volymen undantas från synk och säkerhetskopiering
+## 2. LA4 – bind-mount och undantag från synk
 
-Lägg hubbens data i en egen katalog, till exempel `~/ovr-touch-hub-data`. Katalogen får inte ligga under iCloud Drive (`~/Library/Mobile Documents`), Skrivbordet eller Dokument när iCloud-synk av dem är på. Den får inte heller ligga i Dropbox, OneDrive, Google Drive eller annan synktjänst.
-
-Undanta katalogen från Time Machine:
+`compose.yaml` monterar värdkatalogen `OVR_HOST_DATA_DIR` till `/data` i containern. Standard är `./ovr-touch-hub-data` i repots katalog. Använd en absolut sökväg utanför iCloud, Skrivbord och Dokument.
 
 ```bash
-mkdir -p "$HOME/ovr-touch-hub-data"
-tmutil addexclusion "$HOME/ovr-touch-hub-data"
-tmutil isexcluded "$HOME/ovr-touch-hub-data"
+export OVR_HOST_DATA_DIR="$HOME/ovr-touch-hub-data"
+mkdir -p "$OVR_HOST_DATA_DIR"
+tmutil addexclusion "$OVR_HOST_DATA_DIR"
+tmutil isexcluded "$OVR_HOST_DATA_DIR"
 ```
 
-Om Docker Desktop använder en diskavbildning ska även den sökvägen undantas. Kontrollera undantaget med `tmutil isexcluded` **innan** första demomatch.
+Katalogen får inte ligga under `~/Library/Mobile Documents`, och inte i Dropbox, OneDrive, Google Drive eller annan synktjänst. Kontrollera undantaget med `tmutil isexcluded` **innan** första demomatch.
 
-I `compose.yaml` kan volymen bindas till katalogen:
+Hubben lyssnar bara på `127.0.0.1:8787`. Testmobilerna når den via Caddy med lokal HTTPS, inte direkt mot klartextporten.
 
-```yaml
-volumes:
-  - /Users/<anvandare>/ovr-touch-hub-data:/data
-```
-
-## 3. Container
-
-Krav: Docker Desktop eller motsvarande på MacBooken.
+## 3. Lokal start på MacBooken
 
 ```bash
-docker buildx build --platform linux/amd64,linux/arm64 -t ovr-touch-hub:pilot .
+export OVR_HOST_DATA_DIR="$HOME/ovr-touch-hub-data"
 docker compose up --build
 ```
 
-Hubben lyssnar på port `8787`. Den skapar bara matcher med `dataMode: "demo"` när nyckeln inte är hårdvarubunden. Spärren kan inte slås av med flagga, miljövariabel eller inställning.
+Det bygger och startar hubben för datorns egen arkitektur. På MacBook Pro 2019 är det `linux/amd64`.
 
-## 4. Lokal HTTPS med mkcert
+## 4. Multi-arch-verifiering
 
-PWA och offline kräver HTTPS på testmobilerna. `localhost` är undantaget bara på själva datorn.
-
-1. Installera `mkcert` på MacBooken.
-2. Skapa en lokal CA och ett certifikat för datorns lokala namn och IP:
+Det här steget laddar ingen lokal image. Det kontrollerar att imagen går att bygga för både `linux/amd64` och `linux/arm64`:
 
 ```bash
+docker buildx build --platform linux/amd64,linux/arm64 --output type=cacheonly .
+```
+
+CI-jobbet `image` kör samma kontroll.
+
+## 5. Lokal HTTPS med mkcert och Caddy
+
+1. Installera `mkcert` på MacBooken.
+2. Skapa certifikat:
+
+```bash
+mkdir -p certs
 mkcert -install
-mkcert ovr-hub.local 192.168.x.x
+mkcert -cert-file certs/ovr-hub.local.pem -key-file certs/ovr-hub.local-key.pem ovr-hub.local 127.0.0.1
 ```
 
 3. Lägg rot-CA:n **bara** på testmobilerna. Rot-CA:ns privata nyckel lämnar inte MacBooken och gäller bara piloten.
-4. Avsluta TLS framför hubben med en lokal omvänd proxy, till exempel Caddy, som pekar `/api` till hubben och serverar PWA-filerna.
+4. Bygg PWA:n och starta Caddy med den incheckade `Caddyfile`:
 
-Byt `192.168.x.x` mot datorns adress på hallens eller hemmets Wi-Fi.
+```bash
+npm run build
+caddy run --config Caddyfile
+```
 
-## 5. Demodata
+Byt värdnamn i `Caddyfile` om testmobilerna använder datorns LAN-namn. Port 8787 ska fortfarande bara vara nåbar på localhost.
+
+## 6. Demodata
 
 Använd bara påhittade lag, till exempel Hemmalaget, Bortalaget, Norrskens HK och Fjällbackens IF. Riktiga lag, spelare eller laguppställningar får inte användas, inte heller från offentlig källa.
 
-## 6. Kontroll före första demomatch
+## 7. Kontroll före första demomatch
 
 - [ ] Datorn ägs av bolaget eller Mikael privat, inte av kommunen.
 - [ ] `fdesetup status` visar att FileVault är på.
-- [ ] Datakatalogen är undantagen från Time Machine (`tmutil isexcluded`).
+- [ ] `OVR_HOST_DATA_DIR` är undantagen från Time Machine (`tmutil isexcluded`).
 - [ ] Katalogen synkas inte av iCloud eller annan tjänst.
-- [ ] Hubben svarar och vägrar `dataMode: "live"` med `HW_KEY_REQUIRED`.
+- [ ] Hubben svarar på `127.0.0.1:8787` och vägrar `dataMode: "live"` med `HW_KEY_REQUIRED`.
+- [ ] En testmobil når PWA:n och `/api/health` över HTTPS utan certifikatvarning.

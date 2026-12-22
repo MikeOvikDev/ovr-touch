@@ -1,0 +1,15 @@
+# Lokal HTTPS för piloten. Certifikaten skapas med mkcert och checkas inte in.
+# Hubben lyssnar bara på 127.0.0.1:8787.
+
+ovr-hub.local, localhost {
+	tls ./certs/ovr-hub.local.pem ./certs/ovr-hub.local-key.pem
+	encode gzip
+	handle /api/* {
+		reverse_proxy 127.0.0.1:8787
+	}
+	handle {
+		root * ./dist
+		try_files {path} /index.html
+		file_server
+	}
+}
