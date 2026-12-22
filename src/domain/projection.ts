@@ -145,6 +145,7 @@ export function projectMatch(
       mode = "FORBEREDELSE";
       continue;
     }
+    if (event.period) period = event.period;
     if (event.type === "clock") {
       if (event.clockKind === "start") {
         clockRunning = true;
@@ -287,9 +288,6 @@ export function shootoutWinner(
     if (homeGoals !== awayGoals) return homeGoals > awayGoals ? "home" : "away";
     if (!suddenDeath) return null;
     return null;
-  }
-  if (home.length !== away.length && home.length > rounds && away.length >= rounds) {
-    if (homeGoals !== awayGoals) return homeGoals > awayGoals ? "home" : "away";
   }
   return null;
 }
