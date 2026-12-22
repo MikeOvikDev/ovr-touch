@@ -58,9 +58,10 @@ scripts/prepare-lan-tls.sh
 
 ```bash
 scripts/start-lan-test.sh
+curl -fsS http://127.0.0.1:8787/api/health
 ```
 
-Hubben ligger kvar på `127.0.0.1:8787`. Telefonerna når bara HTTPS på port 443 via Caddy. P8-10 gäller fortfarande: compose publicerar inte hubben på LAN.
+Svaret ska innehålla `"ok":true` och `"dataMode":"demo"`. Hubben ligger kvar på `127.0.0.1:8787`. Telefonerna når bara HTTPS på port 443 via Caddy. P8-10 gäller fortfarande: compose publicerar inte hubben på LAN.
 
 ## 2. Lita på rotcertifikatet
 
@@ -146,15 +147,16 @@ Det här är en övning inför tömningssignalen R17. R17 är inte införd ännu
 docker compose --profile lan down
 ```
 
-2. Töm hubbens matchfiler. Kommandot tar bort matchdatabaser, WAL-filer och nycklar i datakatalogen:
+2. Töm hubbens matchfiler. Matchdatabaserna ligger i `$OVR_HOST_DATA_DIR/matches`. De inlindade matchnycklarna ligger som `*.key` direkt i `$OVR_HOST_DATA_DIR`, inte i en underkatalog `keys`.
 
 ```bash
 export OVR_HOST_DATA_DIR="$HOME/ovr-touch-hub-data"
-rm -rf "$OVR_HOST_DATA_DIR/matches" "$OVR_HOST_DATA_DIR/keys"
-find "$OVR_HOST_DATA_DIR" -name '*.db' -o -name '*.db-wal' -o -name '*.db-shm'
+rm -rf "$OVR_HOST_DATA_DIR/matches"
+rm -f "$OVR_HOST_DATA_DIR"/*.key
+find "$OVR_HOST_DATA_DIR" \( -name '*.db' -o -name '*.db-wal' -o -name '*.db-shm' -o -name '*.key' \)
 ```
 
-`find` ska inte skriva ut några matchfiler. Katalogen `~/ovr-touch-hub-data` får finnas kvar, men den ska inte innehålla matcher.
+`find` ska inte skriva ut några rader. Katalogen `~/ovr-touch-hub-data` får finnas kvar, men den ska inte innehålla matcher eller nycklar.
 
 3. Rensa klientdata på varje telefon.
    - iPhone Safari: Inställningar > Safari > Avancerat > Webbplatsdata. Ta bort posten för MacBookens adress. Ta också bort den installerade profilen om testet är slut: Inställningar > Allmänt > VPN och enhetshantering.
