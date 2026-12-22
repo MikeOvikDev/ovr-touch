@@ -224,6 +224,23 @@ describe("uppcaster", () => {
     ).toBe(false);
   });
 
+  it("avvisar en klockkorrigering utan correctsEventId", () => {
+    const result = upcastEvent({
+      id: "ev_correct",
+      type: "clock",
+      team: "home",
+      period: "P1",
+      timeStr: "00:00",
+      fromSec: 1200,
+      toSec: 1100,
+      clockKind: "correct",
+      actorRole: "tidtagare",
+      recordedAt: "2026-12-22T14:00:00.000Z",
+      synced: true,
+    });
+    expect(result.ok).toBe(false);
+  });
+
   it("avvisar matchläge med ogiltig klocka i stället för att använda fallback", () => {
     expect(upcastState(savedState({ clockSec: -1 })).ok).toBe(false);
     expect(upcastState(savedState({ clockSec: Number.NaN })).ok).toBe(false);

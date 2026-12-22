@@ -53,7 +53,7 @@ import { syncStateRef } from "./syncStateRef";
 import { loadMatch, newEventId, nowHHMM, saveState, shuffledList, tabForRole } from "../storage";
 import type { CueKey, DemoState, MusicState, PauseState, TabKey } from "../types";
 
-export function useMatchApp() {
+export function useMatchApp(recordedAtNow: () => string = () => new Date().toISOString()) {
   const theme = useGrokTheme();
   const [boot] = useState(() => loadMatch());
   const [state, rawDispatch] = useReducer(matchReducer, boot.state);
@@ -823,6 +823,8 @@ export function useMatchApp() {
       ),
       correctsEventId: target.id,
       penSnapshot: prev.activePenalties,
+      actorRole: prev.role ?? "tidtagare",
+      recordedAt: recordedAtNow(),
       synced: true,
     });
   }

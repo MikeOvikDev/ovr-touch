@@ -25,6 +25,8 @@ export function makeClockEvent(input: {
   penSnapshot?: MatchEvent["penSnapshot"];
   synced: boolean;
   correctsEventId?: string;
+  actorRole?: MatchEvent["actorRole"];
+  recordedAt?: string;
 }): MatchEvent {
   const notes: Record<ClockEventKind, string> = {
     start: "Klocka startad",
@@ -48,6 +50,8 @@ export function makeClockEvent(input: {
     toSec: input.toSec ?? input.remainingSec,
     penSnapshot: input.penSnapshot,
     correctsEventId: input.correctsEventId,
+    actorRole: input.actorRole,
+    recordedAt: input.recordedAt,
     synced: input.synced,
   };
 }

@@ -161,6 +161,10 @@ export interface MatchEvent {
   clockKind?: "start" | "stop" | "tick" | "adjust" | "signal_lost" | "signal_restored" | "correct";
   /** Pekar på den klockhändelse som rättelsen gäller. Originalet ligger kvar. */
   correctsEventId?: string;
+  /** Roll som registrerade rättelsen. Bara roll, inga namn. */
+  actorRole?: RoleKey;
+  /** Tidpunkt från en injicerad klocka, så att omspelning blir deterministisk. */
+  recordedAt?: string;
 }
 
 export interface PeriodLengths {
@@ -365,6 +369,8 @@ export function advancePenalties(
 ): ActivePenalty[] {
   if (deltaSec === 0) return penalties.map((p) => ({ ...p }));
   if (deltaSec < 0) {
+    // Bakåtjustering lägger bara tillbaka tid på utvisningar som fortfarande finns kvar.
+    // En utvisning som redan gått ut är borttagen ur listan och väcks inte till liv.
     return penalties.map((p) =>
       isPenaltyServing(p)
         ? { ...p, remainingSec: Math.min(p.minutes * 60, p.remainingSec - deltaSec) }

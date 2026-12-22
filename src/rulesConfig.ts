@@ -20,8 +20,10 @@ export interface HockeyRulesConfig {
    */
   ppCancelPolicy: "least_remaining";
   /**
-   * Om två mindre utvisningar har samma tid kvar ska lagkaptenen välja.
-   * Appen kan inte fråga kaptenen, så den först påbörjade väljs.
+   * Regel 16.2: vid powerplaymål upphör den mindre utvisning som har minst tid kvar.
+   * Bara om två pågående mindre utvisningar har exakt samma tid kvar ska lagkaptenen
+   * välja vem som får återvända. Appen kan inte hämta det valet, så den först
+   * påbörjade används som reserv. Det är inte regelns huvudregel.
    */
   ppCancelTieBreak: "first_assessed";
   /** Gles klocklogg: spara en tick högst så här ofta, i sekunder speltid. */

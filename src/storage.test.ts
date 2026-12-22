@@ -59,6 +59,61 @@ describe("lagring", () => {
     expect(window.localStorage.getItem(QUARANTINE_KEY)).toBe(raw);
   });
 
+  it("migrerar ett v1-läge med penSnapshot och laddar om det utan karantän", () => {
+    const base = makeInitialState();
+    const v1 = {
+      schemaversion: 1,
+      period: "P1",
+      clockSec: 1100,
+      homeLineup: base.homeLineup,
+      awayLineup: base.awayLineup,
+      homeLocked: true,
+      awayLocked: true,
+      homeGoalie: 1,
+      awayGoalie: 35,
+      events: [
+        {
+          id: "ev_adjust",
+          type: "clock",
+          team: "home",
+          period: "P1",
+          timeStr: "01:40",
+          fromSec: 1200,
+          toSec: 1100,
+          clockKind: "adjust",
+          synced: true,
+          penSnapshot: [
+            {
+              id: "pen_old",
+              eventId: "ev_pen",
+              team: "away",
+              playerNo: 10,
+              minutes: 2,
+              offence: "Hakning",
+              remainingSec: 80,
+              countsShorthanded: true,
+            },
+          ],
+        },
+      ],
+      activePenalties: [],
+      offlineSim: false,
+      lastSyncText: "Ej skickad ännu (demo)",
+    };
+    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(v1));
+    const first = loadMatch();
+    expect(first.persist).toBe(true);
+    expect(first.error).toBeNull();
+    expect(first.state.schemaversion).toBe(2);
+    expect(first.state.events[0]?.penSnapshot?.[0]?.serving).toBe(true);
+    saveState(first.state);
+    const second = loadMatch();
+    expect(second.persist).toBe(true);
+    expect(second.error).toBeNull();
+    expect(window.localStorage.getItem(QUARANTINE_KEY)).toBeNull();
+    expect(second.state.events[0]?.penSnapshot?.[0]?.serving).toBe(true);
+  });
+
   it("sparar bara när inläsningen lyckats", () => {
     const fresh = makeInitialState();
     saveState(fresh);

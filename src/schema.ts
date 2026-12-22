@@ -70,6 +70,13 @@ function validateEvent(event: MatchEvent): string | null {
   }
   if (event.type === "clock") {
     if (!isFiniteNumber(event.fromSec) || !isFiniteNumber(event.toSec)) return "Klockhändelse saknar från- eller tilltid";
+    if (event.clockKind === "correct") {
+      if (typeof event.correctsEventId !== "string" || event.correctsEventId === "") {
+        return "Klockkorrigering saknar correctsEventId";
+      }
+      if (!event.actorRole || !ROLES.has(event.actorRole)) return "Klockkorrigering saknar giltig actorRole";
+      if (typeof event.recordedAt !== "string" || event.recordedAt === "") return "Klockkorrigering saknar recordedAt";
+    }
   }
   return null;
 }
@@ -171,6 +178,18 @@ export function upcastEvent(raw: unknown, path = "event"): UpcastResult<MatchEve
   if (typeof raw.prevGoalie === "number") event.prevGoalie = raw.prevGoalie;
   if (typeof raw.note === "string") event.note = raw.note;
   if (typeof raw.correctsEventId === "string") event.correctsEventId = raw.correctsEventId;
+  if (raw.actorRole !== undefined) {
+    if (typeof raw.actorRole !== "string" || !ROLES.has(raw.actorRole)) {
+      return fail("Händelsen har ogiltig actorRole", raw, path + ".actorRole");
+    }
+    event.actorRole = raw.actorRole as MatchEvent["actorRole"];
+  }
+  if (raw.recordedAt !== undefined) {
+    if (typeof raw.recordedAt !== "string" || raw.recordedAt === "") {
+      return fail("Händelsen har ogiltig recordedAt", raw, path + ".recordedAt");
+    }
+    event.recordedAt = raw.recordedAt;
+  }
   if (raw.side !== undefined) {
     const side = asSide(raw.side);
     if (!side) return fail("Händelsen har ogiltig sida", raw, path + ".side");
@@ -298,26 +317,50 @@ function validateState(state: DemoState): string | null {
  * Version 1 saknade köflagga, övertidsnumerär och klockkälla.
  * De fälten fanns inte i v1 och sätts bara här, inte tyst i läsningen av v2.
  */
-export function migrateStateToV2(state: DemoState, sourceVersion: number): UpcastResult<DemoState> {
-  if (sourceVersion >= 2) return { ok: true, value: { ...state, schemaversion: SCHEMA_VERSION } };
-  const penalties: ActivePenalty[] = [];
-  for (let i = 0; i < state.activePenalties.length; i++) {
-    const penalty = state.activePenalties[i];
-    if (!penalty) return fail("Utvisningen saknas", state, "activePenalties[" + i + "]");
+function migratePenaltyList(
+  penalties: ActivePenalty[],
+  path: string
+): UpcastResult<ActivePenalty[]> {
+  const next: ActivePenalty[] = [];
+  for (let i = 0; i < penalties.length; i++) {
+    const penalty = penalties[i];
+    if (!penalty) return fail("Utvisningen saknas", penalties, path + "[" + i + "]");
     if (penalty.serving === undefined) {
-      penalties.push({ ...penalty, serving: true });
+      next.push({ ...penalty, serving: true });
     } else if (typeof penalty.serving !== "boolean") {
-      return fail("Utvisningen har ogiltig serving", penalty, "activePenalties[" + i + "].serving");
+      return fail("Utvisningen har ogiltig serving", penalty, path + "[" + i + "].serving");
     } else {
-      penalties.push({ ...penalty });
+      next.push({ ...penalty });
     }
   }
+  return { ok: true, value: next };
+}
+
+export function migrateStateToV2(state: DemoState, sourceVersion: number): UpcastResult<DemoState> {
+  if (sourceVersion >= 2) return { ok: true, value: { ...state, schemaversion: SCHEMA_VERSION } };
+  const penalties = migratePenaltyList(state.activePenalties, "activePenalties");
+  if (!penalties.ok) return penalties;
+
+  const events: MatchEvent[] = [];
+  for (let i = 0; i < state.events.length; i++) {
+    const event = state.events[i];
+    if (!event) return fail("Händelsen saknas", state, "events[" + i + "]");
+    if (!event.penSnapshot) {
+      events.push(event);
+      continue;
+    }
+    const snapshot = migratePenaltyList(event.penSnapshot, "events[" + i + "].penSnapshot");
+    if (!snapshot.ok) return snapshot;
+    events.push({ ...event, penSnapshot: snapshot.value });
+  }
+
   return {
     ok: true,
     value: {
       ...state,
       schemaversion: SCHEMA_VERSION,
-      activePenalties: penalties,
+      events,
+      activePenalties: penalties.value,
       otSkaters: state.otSkaters ?? 3,
       clockInput: state.clockInput ?? "simulated",
     },

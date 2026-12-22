@@ -97,7 +97,12 @@ function clockCorrectionRestoresTime(event: MatchEvent): boolean {
   return event.clockKind === undefined && event.fromSec !== undefined;
 }
 
+function alreadyCorrected(state: DemoState, targetId: string): boolean {
+  return state.events.some((event) => event.clockKind === "correct" && event.correctsEventId === targetId);
+}
+
 function applyClockCorrection(state: DemoState, target: MatchEvent, correction: MatchEvent): DemoState {
+  if (target.clockKind === "correct" || alreadyCorrected(state, target.id)) return state;
   const restore = clockCorrectionRestoresTime(target);
   return withPrepended(
     state,
@@ -335,7 +340,7 @@ export function matchReducer(state: DemoState, action: MatchAction): DemoState {
         };
       }
       if (latest.type === "clock") {
-        if (!action.correction) return state;
+        if (latest.clockKind === "correct" || !action.correction) return state;
         return applyClockCorrection(state, latest, action.correction);
       }
       if (latest.type === "goal" && latest.penSnapshot) {

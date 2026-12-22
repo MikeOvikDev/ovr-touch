@@ -191,4 +191,10 @@ describe("utvisningar", () => {
     expect(adjustPenaltiesForClockDelta(pens, -50)[0]?.remainingSec).toBe(120);
     expect(adjustPenaltiesForClockDelta(pens, 80)).toEqual([]);
   });
+
+  it("väcker inte en utvisning som redan gått ut när klockan justeras bakåt", () => {
+    const expired = adjustPenaltiesForClockDelta([penalty({ team: "home", remainingSec: 5, minutes: 2 })], 5);
+    expect(expired).toEqual([]);
+    expect(adjustPenaltiesForClockDelta(expired, -30)).toEqual([]);
+  });
 });

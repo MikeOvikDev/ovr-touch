@@ -140,6 +140,8 @@ describe("matchReducer", () => {
         fromSec: 1100,
         toSec: 1200,
         clockKind: "correct",
+        actorRole: "tidtagare",
+        recordedAt: "2026-12-22T14:00:00.000Z",
         synced: true,
       },
     });
@@ -179,11 +181,83 @@ describe("matchReducer", () => {
         fromSec: 1200,
         toSec: 1200,
         clockKind: "correct",
+        actorRole: "tidtagare",
+        recordedAt: "2026-12-22T14:00:00.000Z",
         synced: true,
       },
     });
     expect(state.events.map((event) => event.id)).toEqual(["ev_correct_start", "ev_start_clock"]);
     expect(state.clockSec).toBe(1200);
+  });
+
+  it("gör inte dubbla klockkorrigeringar och låter inte upprepad ångra slå fram och tillbaka", () => {
+    let state = makeInitialState();
+    state = matchReducer(state, {
+      type: "commit_clock",
+      toSec: 1100,
+      event: {
+        id: "ev_adjust",
+        type: "clock",
+        team: "home",
+        period: "P1",
+        timeStr: "01:40",
+        fromSec: 1200,
+        toSec: 1100,
+        clockKind: "adjust",
+        penSnapshot: [],
+        synced: true,
+      },
+    });
+    const correction = {
+      id: "ev_correct",
+      type: "clock" as const,
+      team: "home" as const,
+      period: "P1" as const,
+      timeStr: "00:00",
+      fromSec: 1100,
+      toSec: 1200,
+      clockKind: "correct" as const,
+      actorRole: "tidtagare" as const,
+      recordedAt: "2026-12-22T14:00:00.000Z",
+      synced: true,
+    };
+    state = matchReducer(state, { type: "undo_last", correction });
+    const afterUndo = state;
+    state = matchReducer(state, { type: "undo_last", correction: { ...correction, id: "ev_correct_again" } });
+    expect(state).toBe(afterUndo);
+    expect(state.clockSec).toBe(1200);
+    state = matchReducer(state, {
+      type: "delete_event",
+      id: "ev_adjust",
+      correction: { ...correction, id: "ev_correct_delete" },
+    });
+    expect(state.events.filter((event) => event.clockKind === "correct")).toHaveLength(1);
+    state = matchReducer(state, {
+      type: "correct_clock",
+      targetId: "ev_adjust",
+      event: { ...correction, id: "ev_correct_again_2" },
+    });
+    expect(state.events.filter((event) => event.clockKind === "correct")).toHaveLength(1);
+    expect(state.clockSec).toBe(1200);
+  });
+
+  it("avvisar en klockkorrigering utan correctsEventId, actorRole eller recordedAt", () => {
+    const start = makeInitialState();
+    const next = matchReducer(start, {
+      type: "append_event",
+      event: {
+        id: "ev_bad_correct",
+        type: "clock",
+        team: "home",
+        period: "P1",
+        timeStr: "00:00",
+        fromSec: 1200,
+        toSec: 1200,
+        clockKind: "correct",
+        synced: true,
+      },
+    });
+    expect(next.events).toHaveLength(0);
   });
 
   it("lägger till mål och återställer perioden vid periodbyte", () => {
