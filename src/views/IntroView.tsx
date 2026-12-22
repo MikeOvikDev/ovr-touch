@@ -12,7 +12,10 @@ export function IntroView() {
             <div style={cardStyle}>
               <div style={{ fontSize: 20, fontWeight: 700, marginBottom: 6 }}>Kom igång</div>
               <div style={{ fontSize: 14, color: theme.text.secondary, lineHeight: 1.45 }}>
-                Välj din roll vid matchen. Då öppnas rätt vy. Du kan byta roll när som helst via Roller högst upp.
+                Välj match och roll. Ingen roll är förvald. Demomatcher: Hemmalaget mot Bortalaget, och Norrskens HK mot Fjällbackens IF.
+              </div>
+              <div style={{ fontSize: 13, color: theme.text.secondary, marginTop: 8 }}>
+                Roller i piloten: tidtagare, sekreterare, speaker, utvisningsbås, lagledare, föreningsadmin, hubbvy och åskådare. Manuellt läge märks overifierad roll.
               </div>
             </div>
             {ROLES.map((role) => (

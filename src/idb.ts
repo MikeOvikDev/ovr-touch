@@ -14,6 +14,11 @@ export const META_MIGRATED = "migratedFromLocalStorage";
 export const META_MIGRATION_VERIFIED = "migrationVerified";
 export const META_PROTOCOL_SIGNED = "protocolSigned";
 export const META_PROTOCOL_CONFIRMED = "protocolConfirmed";
+export const META_MATCH_CREATED_AT = "matchCreatedAt";
+export const META_MATCH_READY_AT = "matchReadyAt";
+export const META_FIRST_CLOCK_START_AT = "firstClockStartAt";
+export const META_HUB_MATCH_START_MS = "hubMatchStartMs";
+export const META_SIGNED_SUBMITTED_AT_MS = "signedAndSubmittedAtMs";
 
 let dbPromise: Promise<IDBDatabase> | null = null;
 
