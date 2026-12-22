@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useReducer, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from "react";
 import { makeClockEvent, shouldLogSparseTick } from "../clock/clockLog";
 import { MANUAL_CLOCK_BANNER, clockMarkForKind } from "../clock/clockSource";
 import { ManualClockAdapter } from "../clock/manualClockAdapter";
@@ -48,15 +48,20 @@ import {
   type SideKey,
   type TeamKey,
 } from "../matchLogic";
-import { matchReducer } from "../reducer";
+import { matchReducer, type MatchAction } from "../reducer";
+import { syncStateRef } from "./syncStateRef";
 import { loadMatch, newEventId, nowHHMM, saveState, shuffledList, tabForRole } from "../storage";
 import type { CueKey, DemoState, MusicState, PauseState, TabKey } from "../types";
 
 export function useMatchApp() {
   const theme = useGrokTheme();
   const [boot] = useState(() => loadMatch());
-  const [state, dispatch] = useReducer(matchReducer, boot.state);
+  const [state, rawDispatch] = useReducer(matchReducer, boot.state);
   const stateRef = useRef(state);
+  function dispatch(action: MatchAction): void {
+    syncStateRef(stateRef, matchReducer, action);
+    rawDispatch(action);
+  }
   const persistRef = useRef(boot.persist);
   const [tab, setTab] = useState<TabKey>(() => tabForRole(boot.state.role));
   const [clockRunning, setClockRunningState] = useState<boolean>(false);
@@ -73,7 +78,7 @@ export function useMatchApp() {
   const wakeLockRef = useRef<WakeLockHandle | null>(null);
   const [wakeLockMethod, setWakeLockMethod] = useState<string>("none");
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     stateRef.current = state;
     clockRunningRef.current = clockRunning;
   }, [state, clockRunning]);

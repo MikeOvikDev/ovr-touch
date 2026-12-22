@@ -77,6 +77,22 @@ describe("matchReducer", () => {
     expect(state.activePenalties[0]?.remainingSec).toBe(119);
   });
 
+  it("avvisar en ogiltig händelse i stället för att spara den", () => {
+    const start = makeInitialState();
+    const invalid = {
+      ...goalEvent("ev_bad"),
+      timeStr: "",
+    };
+    const next = matchReducer(start, {
+      type: "confirm_goal",
+      event: invalid,
+      lastSyncText: "ska inte sparas",
+    });
+    expect(next).toBe(start);
+    expect(next.events).toHaveLength(0);
+    expect(next.lastSyncText).toBe(start.lastSyncText);
+  });
+
   it("märker händelser med klocka: manuell när signalen saknas", () => {
     let state = makeInitialState();
     state = matchReducer(state, { type: "set_clock_input", clockInput: "manual" });
