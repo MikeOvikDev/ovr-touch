@@ -49,6 +49,8 @@ describe("QR och publikt certifikat", () => {
     const dockerfile = readFileSync(resolve("Dockerfile.caddy"), "utf8");
     expect(dockerfile.includes("ENV XDG_DATA_HOME=/data")).toBe(true);
     expect(dockerfile.includes("ENV XDG_CONFIG_HOME=/config")).toBe(true);
+    expect(dockerfile.includes("golang:1.25.0-bookworm@sha256:81dc45d05a7444ead8c92a389621fafabc8e40f8fd1a19d7e5df14e61e98bc1a")).toBe(true);
+    expect(dockerfile.includes("debian:bookworm-slim@sha256:8fc23199a66929a35c183c2592c022cd5a99f07fd512fc0e1b9cee4b7329fe2c")).toBe(true);
     const compose = readFileSync(resolve("compose.yaml"), "utf8");
     expect(compose.includes("caddy-acme-data:/data")).toBe(true);
     expect(compose.includes("caddy-acme-config:/config")).toBe(true);
