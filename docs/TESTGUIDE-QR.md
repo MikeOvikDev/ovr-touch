@@ -87,7 +87,7 @@ Compose-kommandon för det här läget kräver båda env-filerna:
 docker compose --env-file certs/lan.env --env-file certs/acme.env --profile lan-acme ps
 ```
 
-`docker compose down` utan `-v` skyddar inte längre ACME-datan. Nycklarna ligger på värden under `~/ovr-touch-hub-data/caddy-acme`. Efter testet töms de enligt Lex villkor: stoppa tjänsterna, radera ACME-katalogen utan att skriva ut innehållet, och lämna inga nycklar i chatt, logg eller repo.
+`docker compose down` utan `-v` skyddar inte längre ACME-datan. Nycklarna ligger på värden under `~/ovr-touch-hub-data/caddy-acme`. ACME-nycklarna töms efter testet: stoppa tjänsterna, radera ACME-katalogen utan att skriva ut innehållet, och lämna inga nycklar i chatt, logg eller repo.
 
 ```bash
 docker compose --env-file certs/lan.env --env-file certs/acme.env --profile lan-acme down
