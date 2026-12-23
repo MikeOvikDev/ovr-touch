@@ -47,6 +47,7 @@ chmod 700 certs
 # Skapar CA:n om den saknas. Skriver inte ut CAROOT, eftersom katalogen innehåller CA-nyckeln.
 mkcert -CAROOT >/dev/null
 
+mac_trusted=0
 if [[ "${OVR_TRUST_MAC:-}" == "1" ]]; then
   # Valfritt. Kräver lösenord till nyckelringen. Telefonerna behöver inte detta.
   install_err=""
@@ -56,6 +57,7 @@ if [[ "${OVR_TRUST_MAC:-}" == "1" ]]; then
     printf '%s\n' "$install_err" | sed -E 's#/[^[:space:]]+#-#g' >&2
     exit 1
   fi
+  mac_trusted=1
 fi
 
 mkcert -cert-file certs/lan.pem -key-file certs/lan-key.pem \
@@ -80,5 +82,7 @@ chmod 600 certs/lan.env
 echo "Certifikatet är skapat för ${lan_ip} och ${host_name}.local."
 echo "Telefonerna öppnar: https://${lan_ip}/ovr-touch/"
 echo "eller: https://${host_name}.local/ovr-touch/"
-echo "Macens systemförtroende ändrades inte. Sätt OVR_TRUST_MAC=1 om Macen själv ska lita på CA:n."
+if [[ "$mac_trusted" != "1" ]]; then
+  echo "Macens systemförtroende ändrades inte. Sätt OVR_TRUST_MAC=1 om Macen själv ska lita på CA:n."
+fi
 echo "Installera bara certs/rootCA.pem på telefonerna. Kopiera aldrig en privat nyckel."
