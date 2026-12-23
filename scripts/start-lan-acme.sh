@@ -46,6 +46,35 @@ set +a
 export OVR_HOST_DATA_DIR="${OVR_HOST_DATA_DIR:-$HOME/ovr-touch-hub-data}"
 mkdir -p "$OVR_HOST_DATA_DIR"
 
+acme_root="$OVR_HOST_DATA_DIR/caddy-acme"
+acme_data="$acme_root/data"
+acme_config="$acme_root/config"
+
+dir_mode() {
+  stat -f %Lp "$1" 2>/dev/null || stat -c %a "$1"
+}
+
+for dir in "$acme_root" "$acme_data" "$acme_config"; do
+  if [[ -d "$dir" ]]; then
+    mode="$(dir_mode "$dir")"
+    if (( (8#$mode & 8#077) != 0 )); then
+      echo "ACME-katalogen har bredare rättigheter än chmod 700. Start vägras." >&2
+      exit 1
+    fi
+  fi
+done
+
+mkdir -p "$acme_data" "$acme_config"
+chmod 700 "$acme_root" "$acme_data" "$acme_config"
+
+for dir in "$acme_root" "$acme_data" "$acme_config"; do
+  mode="$(dir_mode "$dir")"
+  if [[ "$mode" != "700" ]]; then
+    echo "ACME-katalogen måste ha chmod 700. Start vägras." >&2
+    exit 1
+  fi
+done
+
 if [[ ! -d dist ]]; then
   echo "Bygget saknas. Kör npm run build först." >&2
   exit 1

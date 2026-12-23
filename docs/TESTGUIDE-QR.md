@@ -77,13 +77,20 @@ scripts/start-lan-acme.sh
 
 Skriptet vägrar starta om `certs/acme.env` saknas, inte har chmod 600, eller fortfarande innehåller `CHANGE_ME`. Hemligheterna ska inte skrivas ut.
 
+Caddys ACME-nycklar ligger under `~/ovr-touch-hub-data/caddy-acme`, inte i en namngiven Docker-volym. Katalogen ska ligga på en Mac med FileVault påslaget, och den ska vara undantagen från Time Machine och iCloud, på samma sätt som `INSTALL.md` beskriver för `~/ovr-touch-hub-data`. Startskriptet skapar katalogerna med chmod 700 och stoppar om rättigheterna är bredare.
+
 Compose-kommandon för det här läget kräver båda env-filerna:
 
 ```bash
 docker compose --env-file certs/lan.env --env-file certs/acme.env --profile lan-acme ps
 ```
 
-Stoppa med `docker compose down` utan `-v`, så att ACME-datan i volymerna inte töms.
+`docker compose down` utan `-v` skyddar inte längre ACME-datan. Nycklarna ligger på värden under `~/ovr-touch-hub-data/caddy-acme`. Efter testet töms de enligt Lex villkor: stoppa tjänsterna, radera ACME-katalogen utan att skriva ut innehållet, och lämna inga nycklar i chatt, logg eller repo.
+
+```bash
+docker compose --env-file certs/lan.env --env-file certs/acme.env --profile lan-acme down
+rm -rf "$HOME/ovr-touch-hub-data/caddy-acme"
+```
 
 Bara port 443 publiceras. `/api/retention` ska ge 404 från LAN.
 
