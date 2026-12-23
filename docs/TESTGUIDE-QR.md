@@ -69,11 +69,13 @@ chmod 600 certs/acme.env
 ```
 
 4. Välj registrator med `OVR_DNS_PROVIDER=glesys` eller `OVR_DNS_PROVIDER=inwx`. Ta bort raderna för den DNS-leverantör som inte används ur `certs/acme.env`. `scripts/start-lan-acme.sh` stoppar om filen fortfarande innehåller `CHANGE_ME`.
-5. Starta:
+5. Starta profilen `lan-acme` bara med startskriptet:
 
 ```bash
 scripts/start-lan-acme.sh
 ```
+
+Kör inte `docker compose up` direkt för den här profilen. Då skapar Docker bind-mount-katalogerna med 755, och ACME-nycklarna får för breda rättigheter. Startskriptet skapar katalogerna med chmod 700 först.
 
 Skriptet vägrar starta om `certs/acme.env` saknas, inte har chmod 600, eller fortfarande innehåller `CHANGE_ME`. Hemligheterna ska inte skrivas ut.
 

@@ -120,6 +120,14 @@ describe("QR och publikt certifikat", () => {
     ).toThrow();
   });
 
+  it("R36 startar lan-acme bara via startskriptet", () => {
+    const guide = readFileSync(resolve("docs/TESTGUIDE-QR.md"), "utf8");
+    expect(guide.includes("bara med startskriptet")).toBe(true);
+    expect(guide.includes("scripts/start-lan-acme.sh")).toBe(true);
+    expect(guide.includes("docker compose up")).toBe(true);
+    expect(guide.includes("755")).toBe(true);
+  });
+
   it("R30 läser oktetter med bas 10 och stoppar ogiltiga adresser", () => {
     const helper = readFileSync(resolve("scripts/lib/private-ip.sh"), "utf8");
     expect(helper.includes("10#$octet")).toBe(true);
