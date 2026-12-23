@@ -19,6 +19,7 @@ describe("LAN-TLS och nyckelskydd", () => {
     const compose = readFileSync(resolve("compose.yaml"), "utf8");
     expect(compose.includes("profiles: [\"lan\"]")).toBe(true);
     expect(compose.includes("OVR_LAN_BIND")).toBe(true);
+    expect(compose.includes("OVR_TLS_HOSTS")).toBe(false);
     expect(compose.includes("127.0.0.1:8787:8787")).toBe(true);
     expect(compose.includes("hub:8787")).toBe(true);
     expect(compose.includes("\"8787:8787\"")).toBe(false);
@@ -37,13 +38,17 @@ describe("LAN-TLS och nyckelskydd", () => {
     expect(unexportAt).toBeGreaterThan(sourceAt);
     expect(composeAt).toBeGreaterThan(unexportAt);
     expect(script.includes("--env-file certs/lan.env")).toBe(true);
+    expect(script.includes("--max-time 2")).toBe(true);
   });
 
-  it("P11-2 certifikatsskriptet skriver https-adresser med port 443", () => {
+  it("P11-2 certifikatsskriptet skriver telefonadresser och kräver privat LAN-IP", () => {
     const script = readFileSync(resolve("scripts/prepare-lan-tls.sh"), "utf8");
-    expect(script.includes("https://${lan_ip}:443")).toBe(true);
-    expect(script.includes("https://${host_name}.local:443")).toBe(true);
-    expect(script.includes(">/dev/null 2>&1")).toBe(true);
+    expect(script.includes("OVR_PHONE_URL=https://%s/ovr-touch/")).toBe(true);
+    expect(script.includes("is_private_ipv4")).toBe(true);
+    expect(script.includes("mkcert -install")).toBe(true);
+    expect(script.includes("OVR_TRUST_MAC")).toBe(true);
+    expect(script.includes("OVR_TLS_HOSTS")).toBe(false);
+    expect(script.includes("mkcert -CAROOT")).toBe(true);
   });
 
   it("certifikatsskriptet skriver ut telefonadressen och inte nyckelinnehåll", () => {
