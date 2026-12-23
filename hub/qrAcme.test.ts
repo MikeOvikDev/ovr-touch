@@ -1,0 +1,69 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { describe, expect, it } from "vitest";
+
+describe("QR och publikt certifikat", () => {
+  it("ACME-läget behåller TLS på 443 och döljer retention", () => {
+    for (const file of ["Caddyfile.acme", "Caddyfile.acme.inwx"]) {
+      const caddy = readFileSync(resolve(file), "utf8");
+      expect(caddy.includes("https://{$OVR_LAN_HOST}:443")).toBe(true);
+      expect(caddy.includes("handle /api/retention*")).toBe(true);
+      expect(caddy.includes("disable_http_challenge")).toBe(true);
+      expect(caddy.includes("https://acme-api.actalis.com/acme/directory")).toBe(true);
+      expect(caddy.includes("guide.actalis.com/ssl/activation/acme")).toBe(true);
+      expect(caddy.includes("auto_https off")).toBe(false);
+      expect(caddy.includes("auto_https disable_redirects")).toBe(true);
+      const issuerAt = caddy.indexOf("issuer acme {");
+      const issuerEnd = caddy.indexOf("disable_tlsalpn_challenge", issuerAt);
+      expect(issuerAt).toBeGreaterThan(-1);
+      expect(issuerEnd).toBeGreaterThan(issuerAt);
+      const issuer = caddy.slice(issuerAt, issuerEnd);
+      expect(issuer.includes("email {$OVR_ACME_EMAIL}")).toBe(true);
+      expect(issuer.includes("eab {$OVR_EAB_KID} {$OVR_EAB_HMAC}")).toBe(true);
+    }
+    const compose = readFileSync(resolve("compose.yaml"), "utf8");
+    expect(compose.includes("lan-acme")).toBe(true);
+    expect(compose.includes(":80:80")).toBe(false);
+    expect(compose.includes(":80")).toBe(false);
+    expect(compose.includes("caddy:2.10.2@sha256:")).toBe(true);
+  });
+
+  it("exempelfilen har bara platshållare och start kräver chmod 600", () => {
+    const example = readFileSync(resolve("certs/acme.env.example"), "utf8");
+    expect(example.includes("CHANGE_ME")).toBe(true);
+    expect(example.includes("example.invalid")).toBe(true);
+    const start = readFileSync(resolve("scripts/start-lan-acme.sh"), "utf8");
+    expect(start.includes("chmod 600")).toBe(true);
+    expect(start.includes("CHANGE_ME")).toBe(true);
+  });
+
+  it("DNS-skriptet är torrkörning som standard och kräver privat adress", () => {
+    const script = readFileSync(resolve("scripts/update-lan-dns.sh"), "utf8");
+    expect(script.includes("scripts/lib/private-ip.sh")).toBe(true);
+    expect(script.includes("Torrkörning")).toBe(true);
+    expect(script.includes("--apply")).toBe(true);
+    expect(script.includes("OVR_DNS_TOKEN")).toBe(false);
+    expect(script.includes("curl ")).toBe(false);
+  });
+
+  it("P16-2 sparar ACME-data och config på monterade volymer", () => {
+    const dockerfile = readFileSync(resolve("Dockerfile.caddy"), "utf8");
+    expect(dockerfile.includes("ENV XDG_DATA_HOME=/data")).toBe(true);
+    expect(dockerfile.includes("ENV XDG_CONFIG_HOME=/config")).toBe(true);
+    expect(dockerfile.includes("golang:1.25.0-bookworm@sha256:81dc45d05a7444ead8c92a389621fafabc8e40f8fd1a19d7e5df14e61e98bc1a")).toBe(true);
+    expect(dockerfile.includes("debian:bookworm-slim@sha256:8fc23199a66929a35c183c2592c022cd5a99f07fd512fc0e1b9cee4b7329fe2c")).toBe(true);
+    const compose = readFileSync(resolve("compose.yaml"), "utf8");
+    expect(compose.includes("caddy-acme-data:/data")).toBe(true);
+    expect(compose.includes("caddy-acme-config:/config")).toBe(true);
+    expect(compose.includes("caddy-acme-data:")).toBe(true);
+    expect(compose.includes("caddy-acme-config:")).toBe(true);
+  });
+
+  it("R30 läser oktetter med bas 10 och stoppar ogiltiga adresser", () => {
+    const helper = readFileSync(resolve("scripts/lib/private-ip.sh"), "utf8");
+    expect(helper.includes("10#$octet")).toBe(true);
+    expect(helper.includes("<= 255")).toBe(true);
+    const prepare = readFileSync(resolve("scripts/prepare-lan-tls.sh"), "utf8");
+    expect(prepare.includes("scripts/lib/private-ip.sh")).toBe(true);
+  });
+});

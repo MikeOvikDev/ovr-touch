@@ -49,6 +49,16 @@ describe("LAN-TLS och nyckelskydd", () => {
     expect(script.includes("OVR_TRUST_MAC")).toBe(true);
     expect(script.includes("OVR_TLS_HOSTS")).toBe(false);
     expect(script.includes("mkcert -CAROOT")).toBe(true);
+    expect(script.includes("mac_trusted")).toBe(true);
+    const trustMessage = script.indexOf("Macens systemförtroende ändrades inte");
+    const trustGuard = script.indexOf('if [[ "$mac_trusted" != "1" ]]');
+    expect(trustGuard).toBeGreaterThan(-1);
+    expect(trustMessage).toBeGreaterThan(trustGuard);
+    const caComment = script.indexOf("Skapar CA:n om den saknas");
+    const caStep = script.indexOf("mkcert -CAROOT >/dev/null");
+    expect(caComment).toBeGreaterThan(-1);
+    expect(caStep).toBeGreaterThan(caComment);
+    expect(script.slice(caComment, caStep).includes("\n\n")).toBe(false);
   });
 
   it("certifikatsskriptet skriver ut telefonadressen och inte nyckelinnehåll", () => {
