@@ -47,11 +47,7 @@ services:
       - ./Caddyfile.acme:/etc/caddy/Caddyfile.acme:ro
       - ./Caddyfile.acme.inwx:/etc/caddy/Caddyfile.acme.inwx:ro
       - ./dist:/srv:ro
-      - caddy-acme-data:/data
-      - caddy-acme-config:/config
+      - ${OVR_HOST_DATA_DIR:-$HOME/ovr-touch-hub-data}/caddy-acme/data:/data
+      - ${OVR_HOST_DATA_DIR:-$HOME/ovr-touch-hub-data}/caddy-acme/config:/config
     command: ["sh", "-c", "caddy run --config $$OVR_CADDYFILE --adapter caddyfile"]
     restart: unless-stopped
-
-volumes:
-  caddy-acme-data:
-  caddy-acme-config:

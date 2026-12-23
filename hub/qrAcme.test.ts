@@ -46,17 +46,29 @@ describe("QR och publikt certifikat", () => {
     expect(script.includes("curl ")).toBe(false);
   });
 
-  it("P16-2 sparar ACME-data och config på monterade volymer", () => {
+  it("P16-L4 lägger ACME-data som bind-mount under hubbens datakatalog", () => {
     const dockerfile = readFileSync(resolve("Dockerfile.caddy"), "utf8");
     expect(dockerfile.includes("ENV XDG_DATA_HOME=/data")).toBe(true);
     expect(dockerfile.includes("ENV XDG_CONFIG_HOME=/config")).toBe(true);
     expect(dockerfile.includes("golang:1.25.0-bookworm@sha256:81dc45d05a7444ead8c92a389621fafabc8e40f8fd1a19d7e5df14e61e98bc1a")).toBe(true);
     expect(dockerfile.includes("debian:bookworm-slim@sha256:8fc23199a66929a35c183c2592c022cd5a99f07fd512fc0e1b9cee4b7329fe2c")).toBe(true);
     const compose = readFileSync(resolve("compose.yaml"), "utf8");
-    expect(compose.includes("caddy-acme-data:/data")).toBe(true);
-    expect(compose.includes("caddy-acme-config:/config")).toBe(true);
-    expect(compose.includes("caddy-acme-data:")).toBe(true);
-    expect(compose.includes("caddy-acme-config:")).toBe(true);
+    expect(compose.includes("caddy-acme-data")).toBe(false);
+    expect(compose.includes("caddy-acme-config")).toBe(false);
+    expect(compose.includes("${OVR_HOST_DATA_DIR:-$HOME/ovr-touch-hub-data}/caddy-acme/data:/data")).toBe(true);
+    expect(compose.includes("${OVR_HOST_DATA_DIR:-$HOME/ovr-touch-hub-data}/caddy-acme/config:/config")).toBe(true);
+    const start = readFileSync(resolve("scripts/start-lan-acme.sh"), "utf8");
+    expect(start.includes("chmod 700")).toBe(true);
+    expect(start.includes("caddy-acme")).toBe(true);
+    expect(start.includes('"$mode" != "700"')).toBe(true);
+    expect(start.includes("bredare rättigheter")).toBe(true);
+  });
+
+  it("P16-L5 vitlistar bara det valda värdnamnet och stänger inte av rebind-skyddet", () => {
+    const guide = readFileSync(resolve("docs/TESTGUIDE-QR.md"), "utf8");
+    expect(guide.includes("Vitlista bara det valda värdnamnet")).toBe(true);
+    expect(guide.includes("Stäng aldrig av skyddet helt")).toBe(true);
+    expect(guide.includes("Stäng aldrig av DNS-rebind-skyddet helt")).toBe(true);
   });
 
   it("R30 läser oktetter med bas 10 och stoppar ogiltiga adresser", () => {

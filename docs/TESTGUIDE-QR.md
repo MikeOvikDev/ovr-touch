@@ -32,7 +32,7 @@ Telefonerna ska öppna:
 https://lan.<domän>/ovr-touch/
 ```
 
-A-posten ska peka på MacBookens LAN-IP. Många routrar har DNS-rebind-skydd och vägrar svar som pekar på en privat adress. Vitlista `lan.<domän>` i routern.
+A-posten ska peka på MacBookens LAN-IP. Många routrar har DNS-rebind-skydd och vägrar svar som pekar på en privat adress. Vitlista bara det valda värdnamnet, till exempel `lan.<domän>`, i routerns DNS-rebind-skydd. Stäng aldrig av skyddet helt.
 
 Värdnamnet hamnar i publika CT-loggar när certifikatet utfärdas. Välj ett neutralt värdnamn, till exempel `lan.<domän>`, och undvik namn som pekar ut en person, en klubb eller en plats.
 
@@ -46,7 +46,7 @@ Skriptet skriver ut A-posten och, om `qrencode` finns, en QR-kod. Standard är t
 
 ### Felsökning av rebind-skydd
 
-- Telefonen får inget svar, men MacBooken når samma adress. Kontrollera om routern blockerar privata DNS-svar och vitlista `lan.<domän>`.
+- Telefonen får inget svar, men MacBooken når samma adress. Kontrollera om routern blockerar privata DNS-svar. Vitlista bara det valda värdnamnet. Stäng aldrig av DNS-rebind-skyddet helt.
 - `nslookup lan.<domän>` på telefonens nät ska visa MacBookens LAN-IP.
 - Använd inte gästnät. Gästnät isolerar ofta klienterna från MacBooken.
 
@@ -77,13 +77,20 @@ scripts/start-lan-acme.sh
 
 Skriptet vägrar starta om `certs/acme.env` saknas, inte har chmod 600, eller fortfarande innehåller `CHANGE_ME`. Hemligheterna ska inte skrivas ut.
 
+Caddys ACME-nycklar ligger under `~/ovr-touch-hub-data/caddy-acme`, inte i en namngiven Docker-volym. Katalogen ska ligga på en Mac med FileVault påslaget, och den ska vara undantagen från Time Machine och iCloud, på samma sätt som `INSTALL.md` beskriver för `~/ovr-touch-hub-data`. Startskriptet skapar katalogerna med chmod 700 och stoppar om rättigheterna är bredare.
+
 Compose-kommandon för det här läget kräver båda env-filerna:
 
 ```bash
 docker compose --env-file certs/lan.env --env-file certs/acme.env --profile lan-acme ps
 ```
 
-Stoppa med `docker compose down` utan `-v`, så att ACME-datan i volymerna inte töms.
+`docker compose down` utan `-v` skyddar inte längre ACME-datan. Nycklarna ligger på värden under `~/ovr-touch-hub-data/caddy-acme`. Efter testet töms de enligt Lex villkor: stoppa tjänsterna, radera ACME-katalogen utan att skriva ut innehållet, och lämna inga nycklar i chatt, logg eller repo.
+
+```bash
+docker compose --env-file certs/lan.env --env-file certs/acme.env --profile lan-acme down
+rm -rf "$HOME/ovr-touch-hub-data/caddy-acme"
+```
 
 Bara port 443 publiceras. `/api/retention` ska ge 404 från LAN.
 
