@@ -34,6 +34,8 @@ https://lan.<domän>/ovr-touch/
 
 A-posten ska peka på MacBookens LAN-IP. Många routrar har DNS-rebind-skydd och vägrar svar som pekar på en privat adress. Vitlista `lan.<domän>` i routern.
 
+Värdnamnet hamnar i publika CT-loggar när certifikatet utfärdas. Välj ett neutralt värdnamn, till exempel `lan.<domän>`, och undvik namn som pekar ut en person, en klubb eller en plats.
+
 Torrkör DNS-posten utan nätverksanrop:
 
 ```bash
@@ -80,6 +82,8 @@ Compose-kommandon för det här läget kräver båda env-filerna:
 ```bash
 docker compose --env-file certs/lan.env --env-file certs/acme.env --profile lan-acme ps
 ```
+
+Stoppa med `docker compose down` utan `-v`, så att ACME-datan i volymerna inte töms.
 
 Bara port 443 publiceras. `/api/retention` ska ge 404 från LAN.
 
