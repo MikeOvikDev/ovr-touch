@@ -9,10 +9,11 @@ cd "$root"
 # shellcheck disable=SC1091
 source "$root/scripts/lib/private-ip.sh"
 
-apply=0
 for arg in "$@"; do
   if [[ "$arg" == "--apply" ]]; then
-    apply=1
+    echo "Live-uppdatering av DNS är inte aktiverad. Den väntar på Mikaels godkännande." >&2
+    echo "Inget nätverksanrop gjordes." >&2
+    exit 1
   fi
 done
 
@@ -44,17 +45,4 @@ else
   echo "qrencode saknas. QR-kod skrevs inte ut. Adressen ovan räcker för att öppna sidan."
 fi
 
-if [[ "$apply" -eq 0 ]]; then
-  echo "Torrkörning. Ingen DNS-post ändrades. Live-uppdatering väntar på godkännande."
-  exit 0
-fi
-
-token="${OVR_DNS_TOKEN:-}"
-if [[ -z "$token" ]]; then
-  echo "--apply kräver OVR_DNS_TOKEN. Inget nätverksanrop gjordes." >&2
-  exit 1
-fi
-
-echo "Live-uppdatering av DNS är inte aktiverad. Den väntar på Mikaels godkännande." >&2
-echo "Inget nätverksanrop gjordes." >&2
-exit 1
+echo "Torrkörning. Ingen DNS-post ändrades. Live-uppdatering väntar på godkännande."

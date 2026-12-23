@@ -42,6 +42,7 @@ describe("QR och publikt certifikat", () => {
     expect(script.includes("scripts/lib/private-ip.sh")).toBe(true);
     expect(script.includes("Torrkörning")).toBe(true);
     expect(script.includes("--apply")).toBe(true);
+    expect(script.includes("OVR_DNS_TOKEN")).toBe(false);
     expect(script.includes("curl ")).toBe(false);
   });
 
