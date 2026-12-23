@@ -1,0 +1,37 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { describe, expect, it } from "vitest";
+
+describe("QR och publikt certifikat", () => {
+  it("ACME-läget behåller TLS på 443 och döljer retention", () => {
+    for (const file of ["Caddyfile.acme", "Caddyfile.acme.inwx"]) {
+      const caddy = readFileSync(resolve(file), "utf8");
+      expect(caddy.includes("https://{$OVR_LAN_HOST}:443")).toBe(true);
+      expect(caddy.includes("handle /api/retention*")).toBe(true);
+      expect(caddy.includes("disable_http_challenge")).toBe(true);
+      expect(caddy.includes("https://acme-api.actalis.com/acme/directory")).toBe(true);
+      expect(caddy.includes("guide.actalis.com/ssl/activation/acme")).toBe(true);
+    }
+    const compose = readFileSync(resolve("compose.yaml"), "utf8");
+    expect(compose.includes("lan-acme")).toBe(true);
+    expect(compose.includes(":80:80")).toBe(false);
+    expect(compose.includes("caddy:2.10.2@sha256:")).toBe(true);
+  });
+
+  it("exempelfilen har bara platshållare och start kräver chmod 600", () => {
+    const example = readFileSync(resolve("certs/acme.env.example"), "utf8");
+    expect(example.includes("CHANGE_ME")).toBe(true);
+    expect(example.includes("example.invalid")).toBe(true);
+    const start = readFileSync(resolve("scripts/start-lan-acme.sh"), "utf8");
+    expect(start.includes("chmod 600")).toBe(true);
+    expect(start.includes("CHANGE_ME")).toBe(true);
+  });
+
+  it("DNS-skriptet är torrkörning som standard och kräver privat adress", () => {
+    const script = readFileSync(resolve("scripts/update-lan-dns.sh"), "utf8");
+    expect(script.includes("scripts/lib/private-ip.sh")).toBe(true);
+    expect(script.includes("Torrkörning")).toBe(true);
+    expect(script.includes("--apply")).toBe(true);
+    expect(script.includes("curl ")).toBe(false);
+  });
+});

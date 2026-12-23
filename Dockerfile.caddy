@@ -1,0 +1,19 @@
+# syntax=docker/dockerfile:1
+# Caddy med DNS-modulerna för Glesys och INWX.
+# Caddy v2.10.2, xcaddy v0.4.7, glesys v1.0.0, inwx v0.4.1.
+FROM --platform=$BUILDPLATFORM golang:1.25.0-bookworm AS build
+ARG TARGETOS
+ARG TARGETARCH
+RUN go install github.com/caddyserver/xcaddy/cmd/xcaddy@v0.4.7
+RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH xcaddy build v2.10.2 \
+    --with github.com/caddy-dns/glesys@v1.0.0 \
+    --with github.com/caddy-dns/inwx@v0.4.1 \
+    --output /out/caddy
+
+FROM debian:bookworm-slim
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends ca-certificates \
+    && rm -rf /var/lib/apt/lists/*
+COPY --from=build /out/caddy /usr/bin/caddy
+EXPOSE 443
+CMD ["caddy", "run", "--config", "/etc/caddy/Caddyfile", "--adapter", "caddyfile"]

@@ -27,3 +27,30 @@ services:
       - ./certs:/certs:ro
       - ./dist:/srv:ro
     restart: unless-stopped
+
+  caddy-acme:
+    profiles: ["lan-acme"]
+    build:
+      context: .
+      dockerfile: Dockerfile.caddy
+    depends_on:
+      - hub
+    ports:
+      - "${OVR_LAN_BIND:?Sätt OVR_LAN_BIND till MacBookens LAN-IP}:443:443"
+    # Bara 443 publiceras. Port 80 publiceras inte.
+    env_file:
+      - certs/acme.env
+    environment:
+      OVR_HUB_UPSTREAM: hub:8787
+      OVR_STATIC_ROOT: /srv
+      OVR_CADDYFILE: ${OVR_CADDYFILE:-/etc/caddy/Caddyfile.acme}
+    volumes:
+      - ./Caddyfile.acme:/etc/caddy/Caddyfile.acme:ro
+      - ./Caddyfile.acme.inwx:/etc/caddy/Caddyfile.acme.inwx:ro
+      - ./dist:/srv:ro
+      - caddy-acme-data:/data
+    command: ["sh", "-c", "caddy run --config $$OVR_CADDYFILE --adapter caddyfile"]
+    restart: unless-stopped
+
+volumes:
+  caddy-acme-data:

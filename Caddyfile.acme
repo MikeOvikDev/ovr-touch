@@ -1,0 +1,48 @@
+# ACME DNS-01 mot Actalis för Glesys. Compose-profilen lan-acme väljer fil
+# utifrån OVR_DNS_PROVIDER. Katalog-URL från Actalis publika guide:
+# https://guide.actalis.com/ssl/activation/acme
+# https://acme-api.actalis.com/acme/directory
+# Hemligheter läses från miljön och skrivs inte till loggen.
+# Bara HTTPS på 443. HTTP-01 och TLS-ALPN-01 är avstängda.
+
+{
+	auto_https off
+	email {$OVR_ACME_EMAIL}
+	acme_ca https://acme-api.actalis.com/acme/directory
+	acme_eab {
+		key_id {$OVR_EAB_KID}
+		mac_key {$OVR_EAB_HMAC}
+	}
+}
+
+https://{$OVR_LAN_HOST}:443 {
+	tls {
+		issuer acme {
+			dir https://acme-api.actalis.com/acme/directory
+			dns glesys {
+				project {$GLESYS_PROJECT}
+				api_key {$GLESYS_API_KEY}
+			}
+			disable_http_challenge
+			disable_tlsalpn_challenge
+		}
+	}
+	encode gzip
+	log {
+		output discard
+	}
+	handle /api/retention* {
+		respond "Not found" 404
+	}
+	handle /api/* {
+		reverse_proxy {$OVR_HUB_UPSTREAM:127.0.0.1:8787}
+	}
+	handle_path /ovr-touch/* {
+		root * {$OVR_STATIC_ROOT:./dist}
+		try_files {path} /index.html
+		file_server
+	}
+	handle {
+		redir /ovr-touch/ 302
+	}
+}

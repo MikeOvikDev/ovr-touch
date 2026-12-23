@@ -12,7 +12,9 @@ dist
 dist-ssr
 *.local
 ovr-touch-hub-data
-certs
+certs/**
+!certs/acme.env.example
+certs/acme.env
 *.pem
 *-key.pem
 rootCA*
