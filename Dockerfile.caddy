@@ -15,5 +15,7 @@ RUN apt-get update \
     && apt-get install -y --no-install-recommends ca-certificates \
     && rm -rf /var/lib/apt/lists/*
 COPY --from=build /out/caddy /usr/bin/caddy
+ENV XDG_DATA_HOME=/data
+ENV XDG_CONFIG_HOME=/config
 EXPOSE 443
 CMD ["caddy", "run", "--config", "/etc/caddy/Caddyfile", "--adapter", "caddyfile"]

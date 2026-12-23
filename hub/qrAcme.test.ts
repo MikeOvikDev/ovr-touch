@@ -45,6 +45,17 @@ describe("QR och publikt certifikat", () => {
     expect(script.includes("curl ")).toBe(false);
   });
 
+  it("P16-2 sparar ACME-data och config på monterade volymer", () => {
+    const dockerfile = readFileSync(resolve("Dockerfile.caddy"), "utf8");
+    expect(dockerfile.includes("ENV XDG_DATA_HOME=/data")).toBe(true);
+    expect(dockerfile.includes("ENV XDG_CONFIG_HOME=/config")).toBe(true);
+    const compose = readFileSync(resolve("compose.yaml"), "utf8");
+    expect(compose.includes("caddy-acme-data:/data")).toBe(true);
+    expect(compose.includes("caddy-acme-config:/config")).toBe(true);
+    expect(compose.includes("caddy-acme-data:")).toBe(true);
+    expect(compose.includes("caddy-acme-config:")).toBe(true);
+  });
+
   it("R30 läser oktetter med bas 10 och stoppar ogiltiga adresser", () => {
     const helper = readFileSync(resolve("scripts/lib/private-ip.sh"), "utf8");
     expect(helper.includes("10#$octet")).toBe(true);
