@@ -64,6 +64,13 @@ describe("QR och publikt certifikat", () => {
     expect(start.includes("bredare rättigheter")).toBe(true);
   });
 
+  it("P16-L5 vitlistar bara det valda värdnamnet och stänger inte av rebind-skyddet", () => {
+    const guide = readFileSync(resolve("docs/TESTGUIDE-QR.md"), "utf8");
+    expect(guide.includes("Vitlista bara det valda värdnamnet")).toBe(true);
+    expect(guide.includes("Stäng aldrig av skyddet helt")).toBe(true);
+    expect(guide.includes("Stäng aldrig av DNS-rebind-skyddet helt")).toBe(true);
+  });
+
   it("R30 läser oktetter med bas 10 och stoppar ogiltiga adresser", () => {
     const helper = readFileSync(resolve("scripts/lib/private-ip.sh"), "utf8");
     expect(helper.includes("10#$octet")).toBe(true);

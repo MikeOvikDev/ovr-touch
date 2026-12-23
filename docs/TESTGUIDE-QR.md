@@ -32,7 +32,7 @@ Telefonerna ska öppna:
 https://lan.<domän>/ovr-touch/
 ```
 
-A-posten ska peka på MacBookens LAN-IP. Många routrar har DNS-rebind-skydd och vägrar svar som pekar på en privat adress. Vitlista `lan.<domän>` i routern.
+A-posten ska peka på MacBookens LAN-IP. Många routrar har DNS-rebind-skydd och vägrar svar som pekar på en privat adress. Vitlista bara det valda värdnamnet, till exempel `lan.<domän>`, i routerns DNS-rebind-skydd. Stäng aldrig av skyddet helt.
 
 Värdnamnet hamnar i publika CT-loggar när certifikatet utfärdas. Välj ett neutralt värdnamn, till exempel `lan.<domän>`, och undvik namn som pekar ut en person, en klubb eller en plats.
 
@@ -46,7 +46,7 @@ Skriptet skriver ut A-posten och, om `qrencode` finns, en QR-kod. Standard är t
 
 ### Felsökning av rebind-skydd
 
-- Telefonen får inget svar, men MacBooken når samma adress. Kontrollera om routern blockerar privata DNS-svar och vitlista `lan.<domän>`.
+- Telefonen får inget svar, men MacBooken når samma adress. Kontrollera om routern blockerar privata DNS-svar. Vitlista bara det valda värdnamnet. Stäng aldrig av DNS-rebind-skyddet helt.
 - `nslookup lan.<domän>` på telefonens nät ska visa MacBookens LAN-IP.
 - Använd inte gästnät. Gästnät isolerar ofta klienterna från MacBooken.
 
