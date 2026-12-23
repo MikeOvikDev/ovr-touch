@@ -1,5 +1,7 @@
-import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
+import { execFileSync } from "node:child_process";
+import { chmodSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 
 describe("QR och publikt certifikat", () => {
@@ -69,6 +71,53 @@ describe("QR och publikt certifikat", () => {
     expect(guide.includes("Vitlista bara det valda värdnamnet")).toBe(true);
     expect(guide.includes("Stäng aldrig av skyddet helt")).toBe(true);
     expect(guide.includes("Stäng aldrig av DNS-rebind-skyddet helt")).toBe(true);
+  });
+
+  it("R35 väljer stat-variant via uname och vägrar okänt OS", () => {
+    const helper = readFileSync(resolve("scripts/lib/file-mode.sh"), "utf8");
+    expect(helper.includes("Darwin")).toBe(true);
+    expect(helper.includes("stat -f %Lp")).toBe(true);
+    expect(helper.includes("Linux")).toBe(true);
+    expect(helper.includes("stat -c %a")).toBe(true);
+    const start = readFileSync(resolve("scripts/start-lan-acme.sh"), "utf8");
+    expect(start.includes("scripts/lib/file-mode.sh")).toBe(true);
+    expect(start.includes("stat -f")).toBe(false);
+
+    const dir = mkdtempSync(join(tmpdir(), "ovr-mode-"));
+    chmodSync(dir, 0o700);
+    const linuxMode = execFileSync(
+      "bash",
+      ["-c", 'source "$1"; file_mode "$2"', "file-mode", resolve("scripts/lib/file-mode.sh"), dir],
+      { encoding: "utf8" },
+    ).trim();
+    expect(linuxMode).toBe("700");
+
+    const fakeBin = mkdtempSync(join(tmpdir(), "ovr-uname-"));
+    writeFileSync(
+      join(fakeBin, "uname"),
+      "#!/bin/sh\necho Darwin\n",
+      { mode: 0o755 },
+    );
+    writeFileSync(
+      join(fakeBin, "stat"),
+      '#!/bin/sh\nif [ "$1" = "-f" ] && [ "$2" = "%Lp" ]; then echo 700; exit 0; fi\necho "fel stat-anrop" >&2\nexit 1\n',
+      { mode: 0o755 },
+    );
+    const darwinMode = execFileSync(
+      "bash",
+      ["-c", 'source "$1"; file_mode "$2"', "file-mode", resolve("scripts/lib/file-mode.sh"), dir],
+      { encoding: "utf8", env: { ...process.env, PATH: `${fakeBin}:${process.env.PATH}` } },
+    ).trim();
+    expect(darwinMode).toBe("700");
+
+    writeFileSync(join(fakeBin, "uname"), "#!/bin/sh\necho FreeBSD\n", { mode: 0o755 });
+    expect(() =>
+      execFileSync(
+        "bash",
+        ["-c", 'source "$1"; file_mode "$2"', "file-mode", resolve("scripts/lib/file-mode.sh"), dir],
+        { encoding: "utf8", env: { ...process.env, PATH: `${fakeBin}:${process.env.PATH}` } },
+      ),
+    ).toThrow();
   });
 
   it("R30 läser oktetter med bas 10 och stoppar ogiltiga adresser", () => {
