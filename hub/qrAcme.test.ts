@@ -34,4 +34,12 @@ describe("QR och publikt certifikat", () => {
     expect(script.includes("--apply")).toBe(true);
     expect(script.includes("curl ")).toBe(false);
   });
+
+  it("R30 läser oktetter med bas 10 och stoppar ogiltiga adresser", () => {
+    const helper = readFileSync(resolve("scripts/lib/private-ip.sh"), "utf8");
+    expect(helper.includes("10#$octet")).toBe(true);
+    expect(helper.includes("<= 255")).toBe(true);
+    const prepare = readFileSync(resolve("scripts/prepare-lan-tls.sh"), "utf8");
+    expect(prepare.includes("scripts/lib/private-ip.sh")).toBe(true);
+  });
 });
