@@ -66,7 +66,7 @@ mkcert-läget finns kvar. Där måste `certs/rootCA.pem` fortfarande installeras
 chmod 600 certs/acme.env
 ```
 
-4. Välj registrator med `OVR_DNS_PROVIDER=glesys` eller `OVR_DNS_PROVIDER=inwx`.
+4. Välj registrator med `OVR_DNS_PROVIDER=glesys` eller `OVR_DNS_PROVIDER=inwx`. Ta bort raderna för den DNS-leverantör som inte används ur `certs/acme.env`. `scripts/start-lan-acme.sh` stoppar om filen fortfarande innehåller `CHANGE_ME`.
 5. Starta:
 
 ```bash
