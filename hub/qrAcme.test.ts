@@ -11,10 +11,20 @@ describe("QR och publikt certifikat", () => {
       expect(caddy.includes("disable_http_challenge")).toBe(true);
       expect(caddy.includes("https://acme-api.actalis.com/acme/directory")).toBe(true);
       expect(caddy.includes("guide.actalis.com/ssl/activation/acme")).toBe(true);
+      expect(caddy.includes("auto_https off")).toBe(false);
+      expect(caddy.includes("auto_https disable_redirects")).toBe(true);
+      const issuerAt = caddy.indexOf("issuer acme {");
+      const issuerEnd = caddy.indexOf("disable_tlsalpn_challenge", issuerAt);
+      expect(issuerAt).toBeGreaterThan(-1);
+      expect(issuerEnd).toBeGreaterThan(issuerAt);
+      const issuer = caddy.slice(issuerAt, issuerEnd);
+      expect(issuer.includes("email {$OVR_ACME_EMAIL}")).toBe(true);
+      expect(issuer.includes("eab {$OVR_EAB_KID} {$OVR_EAB_HMAC}")).toBe(true);
     }
     const compose = readFileSync(resolve("compose.yaml"), "utf8");
     expect(compose.includes("lan-acme")).toBe(true);
     expect(compose.includes(":80:80")).toBe(false);
+    expect(compose.includes(":80")).toBe(false);
     expect(compose.includes("caddy:2.10.2@sha256:")).toBe(true);
   });
 

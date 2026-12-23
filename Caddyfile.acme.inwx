@@ -4,7 +4,7 @@
 # https://acme-api.actalis.com/acme/directory
 
 {
-	auto_https off
+	auto_https disable_redirects
 	email {$OVR_ACME_EMAIL}
 	acme_ca https://acme-api.actalis.com/acme/directory
 	acme_eab {
@@ -17,6 +17,8 @@ https://{$OVR_LAN_HOST}:443 {
 	tls {
 		issuer acme {
 			dir https://acme-api.actalis.com/acme/directory
+			email {$OVR_ACME_EMAIL}
+			eab {$OVR_EAB_KID} {$OVR_EAB_HMAC}
 			dns inwx {
 				username {$INWX_USERNAME}
 				password {$INWX_PASSWORD}

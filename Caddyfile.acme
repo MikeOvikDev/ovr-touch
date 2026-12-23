@@ -6,7 +6,7 @@
 # Bara HTTPS på 443. HTTP-01 och TLS-ALPN-01 är avstängda.
 
 {
-	auto_https off
+	auto_https disable_redirects
 	email {$OVR_ACME_EMAIL}
 	acme_ca https://acme-api.actalis.com/acme/directory
 	acme_eab {
@@ -19,6 +19,8 @@ https://{$OVR_LAN_HOST}:443 {
 	tls {
 		issuer acme {
 			dir https://acme-api.actalis.com/acme/directory
+			email {$OVR_ACME_EMAIL}
+			eab {$OVR_EAB_KID} {$OVR_EAB_HMAC}
 			dns glesys {
 				project {$GLESYS_PROJECT}
 				api_key {$GLESYS_API_KEY}
