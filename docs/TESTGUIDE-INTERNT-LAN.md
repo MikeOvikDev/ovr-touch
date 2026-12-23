@@ -34,14 +34,28 @@ Gör stegen i den här ordningen på MacBook Pro 2019 (Intel).
 
 1. Kontrollera ägare och FileVault enligt `INSTALL.md` avsnitt 1. ⚠ Overifierat i torrkörning, kontrollera på MacBook.
 2. Installera Docker Desktop för Intel/amd64 och starta det. ⚠ Overifierat i torrkörning, kontrollera på MacBook.
-3. Node behövs för att bygga PWA:n. Installera Node 22 om `node -v` inte visar 22 eller senare.
-4. Installera mkcert:
+3. Node behövs för att bygga PWA:n. Node 22 eller Node 24 fungerar. Kontrollera med `node -v`.
+4. Installera mkcert. Homebrew kan saknas. Välj ett av alternativen.
+
+Med Homebrew:
 
 ```bash
 brew install mkcert
 ```
 
-⚠ Overifierat i torrkörning, kontrollera på MacBook. `brew` finns bara på macOS.
+Utan Homebrew, officiell binär. MacBook Pro 2019 är Intel:
+
+```bash
+mkdir -p "$HOME/.local/bin"
+curl -fsSL -o "$HOME/.local/bin/mkcert" "https://dl.filippo.io/mkcert/latest?for=darwin/amd64"
+chmod +x "$HOME/.local/bin/mkcert"
+export PATH="$HOME/.local/bin:$PATH"
+mkcert -version
+```
+
+På en Mac med Apple Silicon, byt `darwin/amd64` mot `darwin/arm64`. Lägg `export PATH="$HOME/.local/bin:$PATH"` i `~/.zshrc` om kommandot ska finnas i nästa terminalfönster.
+
+⚠ Overifierat i torrkörning, kontrollera på MacBook.
 
 5. Caddy körs via compose-profilen `lan`. En separat Caddy-installation behövs inte.
 6. Klona `main` och gå till den klonade katalogen:
@@ -74,7 +88,15 @@ npm run build
 scripts/prepare-lan-tls.sh
 ```
 
-På MacBook läser skriptet LAN-IP från `en0` eller `en1`. Om ingen adress hittas, sätt `OVR_LAN_IP` till MacBookens wifi-adress och kör igen.
+På MacBook läser skriptet LAN-IP från `en0` eller `en1`. Adressen måste vara privat: `10.0.0.0/8`, `172.16.0.0/12` eller `192.168.0.0/16`. Annars avbryts skriptet. Om ingen adress hittas, sätt `OVR_LAN_IP` till MacBookens wifi-adress och kör igen.
+
+Skriptet kör inte `mkcert -install` som standard. Det kommandot kräver lösenord till systemets nyckelring, och telefonerna behöver inte att Macen litar på CA:n. CA:n skapas ändå, och `certs/rootCA.pem` kopieras ut för telefonerna. Om Macen själv ska lita på CA:n:
+
+```bash
+OVR_TRUST_MAC=1 scripts/prepare-lan-tls.sh
+```
+
+Om det misslyckas visar skriptet felet utan nyckelsökvägar.
 
 10. Starta hubben och Caddy:
 
@@ -167,6 +189,14 @@ I manuellt klockläge pushar tidtagaren själv utropen **1 minut kvar**, **fullt
 - **Mål går inte att spara.** Klockan måste vara stoppad.
 - **WSS ansluter inte i iPhone Safari.** Safari kräver att sidan och WSS använder samma värd och att certifikatet är betrott. Ladda om sidan efter att förtroendet slagits på. Om anslutningen ändå faller, prova samma adress i en annan telefon och jämför.
 - **Hubben svarar inte på 8787 från en telefon.** Det är rätt. Port 8787 ska bara nås från MacBooken.
+- **`docker compose ps` eller ett annat compose-kommando säger att `OVR_LAN_BIND` saknas.** LAN-profilen kräver filen `certs/lan.env`. Kör till exempel:
+
+```bash
+docker compose --env-file certs/lan.env --profile lan ps
+docker compose --env-file certs/lan.env --profile lan down
+```
+
+Samma `--env-file certs/lan.env` behövs för övriga compose-kommandon som läser profilen `lan`. Kör dem innan `certs/` raderas.
 
 ## 6. Avsluta testet
 
