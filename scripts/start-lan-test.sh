@@ -28,14 +28,14 @@ docker compose --env-file certs/lan.env up --build -d hub
 docker compose --env-file certs/lan.env --profile lan up -d caddy
 
 for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do
-  if curl -fsS http://127.0.0.1:8787/api/health >/dev/null \
-    && curl -fsS --cacert certs/rootCA.pem "https://${OVR_LAN_IP}/api/health" >/dev/null; then
+  if curl -fsS --max-time 2 http://127.0.0.1:8787/api/health >/dev/null \
+    && curl -fsS --max-time 2 --cacert certs/rootCA.pem "https://${OVR_LAN_IP}/api/health" >/dev/null; then
     break
   fi
   sleep 1
 done
-curl -fsS http://127.0.0.1:8787/api/health >/dev/null
-curl -fsS --cacert certs/rootCA.pem "https://${OVR_LAN_IP}/api/health" >/dev/null
+curl -fsS --max-time 2 http://127.0.0.1:8787/api/health >/dev/null
+curl -fsS --max-time 2 --cacert certs/rootCA.pem "https://${OVR_LAN_IP}/api/health" >/dev/null
 
 echo "Hubben lyssnar bara lokalt. Telefonerna öppnar: ${OVR_PHONE_URL}"
 echo "Namnet ${OVR_PHONE_URL_LOCAL} fungerar om telefonen slår upp .local."

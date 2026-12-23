@@ -55,7 +55,16 @@ CI-jobbet `image` kör samma kontroll.
 
 ## 5. Lokal HTTPS med mkcert och Caddy
 
-1. Installera `mkcert` på MacBooken.
+1. Installera `mkcert` på MacBooken. Node 22 eller Node 24 fungerar för bygget. Om Homebrew saknas, hämta den officiella binären till `~/.local/bin`:
+
+```bash
+mkdir -p "$HOME/.local/bin"
+curl -fsSL -o "$HOME/.local/bin/mkcert" "https://dl.filippo.io/mkcert/latest?for=darwin/amd64"
+chmod +x "$HOME/.local/bin/mkcert"
+export PATH="$HOME/.local/bin:$PATH"
+```
+
+På Apple Silicon används `darwin/arm64` i stället för `darwin/amd64`. Telefonerna behöver `certs/rootCA.pem`. Macen behöver inte köra `mkcert -install` för att telefonerna ska lita på certifikatet. Det interna LAN-testet beskrivs i `docs/TESTGUIDE-INTERNT-LAN.md`.
 2. Skapa certifikat:
 
 ```bash

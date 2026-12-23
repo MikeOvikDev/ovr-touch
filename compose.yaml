@@ -17,7 +17,6 @@ services:
       - "${OVR_LAN_BIND:?Sätt OVR_LAN_BIND till MacBookens LAN-IP}:443:443"
     # Bara 443 publiceras. Port 80 publiceras inte.
     environment:
-      OVR_TLS_HOSTS: ${OVR_TLS_HOSTS:?Sätt OVR_TLS_HOSTS}
       OVR_TLS_CERT: /certs/lan.pem
       OVR_TLS_KEY: /certs/lan-key.pem
       OVR_HUB_UPSTREAM: hub:8787
